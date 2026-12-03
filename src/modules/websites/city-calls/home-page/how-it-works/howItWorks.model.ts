@@ -117,7 +117,7 @@ export const HOW_IT_WORKS_STEP_DEFAULTS: HowItWorksStepContent[] = [
   },
   {
     title: 'Relax & Enjoy',
-    description: 'Experience a hassle-free repair with our 30-day post-service warranty.',
+    description: 'Experience a hassle-free repair with our 90-day post-service warranty.',
     image: '/assets/how-it-works/step-4-relax.webp', imageAlt: 'Happy customer relaxing after the repair',
     icon: 'ThumbsUp', sortOrder: 4, status: 'ACTIVE',
   },

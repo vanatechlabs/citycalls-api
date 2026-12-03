@@ -76,6 +76,8 @@ import cityCallsBackgroundRoutes from './modules/websites/city-calls/backgrounds
 import cityCallsParallaxRoutes from './modules/websites/city-calls/parallax/pageParallax.routes';
 import cityCallsSitemapRoutes from './modules/websites/city-calls/sitemap/sitemap.routes';
 import cityCallsSocialLinksRoutes from './modules/websites/city-calls/social-links/socialLinks.routes';
+import cityCallsFooterRoutes from './modules/websites/city-calls/footer/footer.routes';
+import cityCallsSeoFileRoutes from './modules/websites/city-calls/seo-files/seoFile.routes';
 
 export function createApp(): Application {
   const app = express();
@@ -174,6 +176,8 @@ export function createApp(): Application {
   app.use('/api/v1', cityCallsParallaxRoutes);
   app.use('/api/v1', cityCallsSitemapRoutes);
   app.use('/api/v1', cityCallsSocialLinksRoutes);
+  app.use('/api/v1', cityCallsFooterRoutes);
+  app.use('/api/v1', cityCallsSeoFileRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
