@@ -48,6 +48,13 @@ export async function submitFeedbackHandler(req: ScopedRequest, res: Response, n
   }
 }
 
+export async function bookingQuoteHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    const { bookingPrice } = await srService.quoteBooking(req.body.serviceId, req.body, true);
+    sendSuccess(res, bookingPrice, 'Booking price calculated');
+  } catch (error) { next(error); }
+}
+
 export async function createServiceRequestHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     if (!req.user) throw new UnauthorizedError();
@@ -155,6 +162,20 @@ export async function reassignHandler(req: ScopedRequest, res: Response, next: N
   } catch (err) {
     next(err);
   }
+}
+
+export async function dispatchHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user || !req.scope) throw new UnauthorizedError();
+    const id = paramAsString(req.params.id);
+    const job = await srService.getServiceRequest(id);
+    await srService.assertOwnServiceRequestAccess(job, req.scope, req.user);
+    const { branchId, subBranchId, assigneeType, assigneeId } = req.body;
+    const sr = await srService.assignServiceRequest(id, {
+      assigneeType, assigneeId, method: 'MANUAL', reason: 'Assigned via Dispatch Board',
+    }, req.user, { branchId, subBranchId });
+    sendSuccess(res, sr, 'Service request dispatched');
+  } catch (error) { next(error); }
 }
 
 export async function cancelHandler(req: ScopedRequest, res: Response, next: NextFunction) {

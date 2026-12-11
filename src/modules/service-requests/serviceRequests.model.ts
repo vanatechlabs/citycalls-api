@@ -57,6 +57,21 @@ interface IAddressSnapshot {
 
 // docs/09-database-architecture.md §2 "service_requests".
 export interface IServiceRequest extends Document {
+  bookingAttemptId?: string;
+  gateAccess?: {
+    society: string;
+    tower?: string;
+    flat: string;
+    inviteCode: string;
+    sharedAt: Date;
+    technicianUserId: Types.ObjectId;
+    scheduledDate: Date;
+    scheduledSlot: string;
+  };
+  gateArrival?: {
+    state: 'AT_GATE' | 'BLOCKED';
+    reportedAt: Date;
+  };
   bookingPrice?: BookingPrice;
   completionVerifiedAt?: Date;
   executionVersion?: number;
@@ -96,6 +111,27 @@ export interface IServiceRequest extends Document {
 
 const serviceRequestSchema = new Schema<IServiceRequest>(
   {
+    bookingAttemptId: { type: String, select: false },
+    gateAccess: {
+      type: new Schema<IServiceRequest['gateAccess']>({
+        society: String,
+        tower: String,
+        flat: String,
+        inviteCode: String,
+        sharedAt: Date,
+        technicianUserId: Schema.Types.ObjectId,
+        scheduledDate: Date,
+        scheduledSlot: String,
+      }, { _id: false }),
+      select: false,
+    },
+    gateArrival: {
+      type: new Schema<IServiceRequest['gateArrival']>({
+        state: { type: String, enum: ['AT_GATE', 'BLOCKED'] },
+        reportedAt: Date,
+      }, { _id: false }),
+      select: false,
+    },
     bookingPrice: { type: Schema.Types.Mixed },
     executionVersion: { type: Number, default: 0 },
     completionVerifiedAt: { type: Date },
@@ -147,6 +183,10 @@ const serviceRequestSchema = new Schema<IServiceRequest>(
 serviceRequestSchema.index({ branchId: 1, status: 1 });
 serviceRequestSchema.index({ assigneeType: 1, assigneeId: 1, status: 1 });
 serviceRequestSchema.index({ customerId: 1 });
+serviceRequestSchema.index({ customerId: 1, bookingAttemptId: 1 }, {
+  unique: true,
+  partialFilterExpression: { bookingAttemptId: { $type: 'string' } },
+});
 serviceRequestSchema.index({ isEscalated: 1, status: 1 });
 serviceRequestSchema.index({ 'sla.dueAt': 1, 'sla.breachedAt': 1 });
 

@@ -9,6 +9,14 @@ export const serviceNotificationDefaults: Record<string, Array<{
     { channel: 'IN_APP', bodyTemplate: 'Your service booking {{number}} has been received.', variables: ['number'] },
     { channel: 'PUSH', bodyTemplate: 'Your service booking {{number}} has been received.', variables: ['number'] },
   ],
+  GATE_INVITE_SHARED: [
+    { channel: 'IN_APP', bodyTemplate: 'A society entry invite was shared for booking {{number}}.', variables: ['number'] },
+    { channel: 'PUSH', bodyTemplate: 'A society entry invite was shared for booking {{number}}.', variables: ['number'] },
+  ],
+  GATE_ENTRY_BLOCKED: [
+    { channel: 'IN_APP', bodyTemplate: 'Your technician needs gate access for booking {{number}}.', variables: ['number'] },
+    { channel: 'PUSH', bodyTemplate: 'Your technician needs gate access for booking {{number}}.', variables: ['number'] },
+  ],
   SERVICE_COMPLETION_OTP: [
     { channel: 'WHATSAPP', bodyTemplate: 'Completion confirmation code for {{number}}: {{otp}}', variables: ['otp'] },
   ],

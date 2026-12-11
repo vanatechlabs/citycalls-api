@@ -87,6 +87,10 @@ export function emitServiceRequestAssigned(serviceRequestId: string, payload: un
   emit(`service-request:${serviceRequestId}`, 'service-request.assigned', payload);
 }
 
+export function emitGateAccessChanged(serviceRequestId: string): void {
+  emit('service-request:' + serviceRequestId, 'service-request.gate-access-changed', { serviceRequestId });
+}
+
 export function emitTechnicianLocationUpdated(serviceRequestId: string, payload: unknown): void {
   emit(`service-request:${serviceRequestId}`, 'technician.location-updated', payload);
 }

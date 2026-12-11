@@ -9,9 +9,11 @@ import { optionalPermission, requirePermission } from '../../middleware/permissi
 import { validate } from '../../middleware/validate.middleware';
 import {
   createServiceRequestSchema,
+  bookingQuoteSchema,
   changeStatusSchema,
   assignSchema,
   reassignSchema,
+  dispatchSchema,
   cancelSchema,
   reopenSchema,
   rescheduleSchema,
@@ -21,18 +23,22 @@ import {
   listServiceRequestsQuerySchema,
 } from './serviceRequests.validation';
 import * as ctrl from './serviceRequests.controller';
+import { gateAccessRouter } from './gateAccess.routes';
 
 const router = Router();
+router.use(gateAccessRouter);
 
 router.patch('/service-requests/:id/vendor-technician', authMiddleware, requirePermission('vendors', 'view'), validate(z.object({ technicianUserId: z.string().regex(/^[a-f0-9]{24}$/i).nullable(), reason: z.string().trim().max(500).optional() })), async (req: ScopedRequest, res, next) => { try { if (!req.user) throw new UnauthorizedError(); sendSuccess(res, await allocateVendorTechnician(paramAsString(req.params.id), req.body.technicianUserId, req.user, req.body.reason), 'Technician allocated'); } catch (error) { next(error); } });
 router.get('/service-requests', authMiddleware, requirePermission('serviceRequests', 'view'), validate(listServiceRequestsQuerySchema, 'query'), ctrl.listServiceRequestsHandler);
 router.get('/service-requests/:id', authMiddleware, requirePermission('serviceRequests', 'view'), ctrl.getServiceRequestHandler);
+router.post('/service-requests/quote', authMiddleware, requirePermission('catalog', 'view'), validate(bookingQuoteSchema), ctrl.bookingQuoteHandler);
 router.post('/service-requests', authMiddleware, optionalPermission('serviceRequests', 'create'), validate(createServiceRequestSchema), ctrl.createServiceRequestHandler);
 router.patch('/service-requests/:id/status', authMiddleware, requirePermission('serviceRequests', 'edit'), validate(changeStatusSchema), ctrl.changeStatusHandler);
 router.patch('/service-requests/:id/reschedule', authMiddleware, requirePermission('serviceRequests', 'edit'), validate(rescheduleSchema), ctrl.rescheduleHandler);
 router.delete('/service-requests/:id', authMiddleware, requirePermission('serviceRequests', 'edit'), ctrl.deleteServiceRequestHandler);
 router.post('/service-requests/:id/assign', authMiddleware, requirePermission('serviceRequests', 'assign'), validate(assignSchema), ctrl.assignHandler);
 router.post('/service-requests/:id/reassign', authMiddleware, requirePermission('serviceRequests', 'assign'), validate(reassignSchema), ctrl.reassignHandler);
+router.post('/service-requests/:id/dispatch', authMiddleware, requirePermission('serviceRequests', 'assign'), validate(dispatchSchema), ctrl.dispatchHandler);
 router.get('/service-requests/:id/assignment-candidates', authMiddleware, requirePermission('serviceRequests', 'assign'), ctrl.assignmentCandidatesHandler);
 router.get('/service-requests/:id/assignment-history', authMiddleware, requirePermission('serviceRequests', 'view'), ctrl.assignmentHistoryHandler);
 router.get('/service-requests/:id/activity-log', authMiddleware, requirePermission('serviceRequests', 'view'), ctrl.activityLogHandler);

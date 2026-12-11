@@ -12,12 +12,28 @@ import { NotFoundError, ConflictError } from '../../lib/errors';
 
 const dayRange = indiaDayRange;
 
-function branchOpenInIndia(date: Date, branch: { holidays: Date[]; workingHours: { day: number; closed?: boolean; openTime?: string; closeTime?: string }[] }) {
+type BranchHours = { holidays: Date[]; workingHours: { day: number; closed?: boolean; openTime?: string; closeTime?: string }[] };
+type SlotHours = { startTime?: string; endTime?: string };
+
+function branchHoursOn(date: Date, branch: BranchHours) {
+  const weekday = new Date(indiaDay(date) + 'T12:00:00Z').getUTCDay();
+  return branch.workingHours.find(item => item.day === weekday);
+}
+
+function slotWithinHours(date: Date, branch: BranchHours, slot?: SlotHours) {
+  if (!branch.workingHours.length) return true;
+  const hours = branchHoursOn(date, branch);
+  if (!hours?.openTime || !hours.closeTime) return false;
+  const start = slot?.startTime;
+  const end = slot?.endTime;
+  return Boolean(start && end && start < end && start >= hours.openTime && end <= hours.closeTime);
+}
+
+function branchOpenInIndia(date: Date, branch: BranchHours) {
   const day = indiaDay(date);
   if (branch.holidays.some(holiday => indiaDay(holiday) === day)) return false;
   if (!branch.workingHours.length) return true;
-  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
-  const rule = branch.workingHours.find(item => item.day === weekday);
+  const rule = branchHoursOn(date, branch);
   return Boolean(rule && !rule.closed && rule.openTime && rule.closeTime);
 }
 
@@ -41,7 +57,7 @@ export async function getAppointmentSlots(branchId: string, date: Date): Promise
   const branch = await BranchModel.findById(branchId);
   if (!branch || !branch.active) throw new NotFoundError('Branch not found');
 
-  if (!branchOpenInIndia(date, branch)) {
+  if (indiaDay(date) < indiaDay(new Date()) || !branchOpenInIndia(date, branch)) {
     return { dayClosed: true, slots: [] };
   }
 
@@ -66,7 +82,7 @@ export async function getAppointmentSlots(branchId: string, date: Date): Promise
       capacity,
       booked,
       remaining,
-      available: remaining > 0 && !slotHasStarted(date, (m.meta as { startTime?: string } | undefined)?.startTime),
+      available: remaining > 0 && slotWithinHours(date, branch, m.meta as SlotHours | undefined) && !slotHasStarted(date, (m.meta as { startTime?: string } | undefined)?.startTime),
     };
   });
 
@@ -83,10 +99,14 @@ export async function assertSlotAvailable(branchId: string, date: Date, slotLabe
   if (indiaDay(date) < indiaDay(new Date())) throw new ConflictError('Choose today or a future date', 'PAST_DATE');
   const master = await MasterModel.findOne({ masterType: 'APPOINTMENT_SLOT', active: true, label: slotLabel }).session(session ?? null);
   if (!master) throw new ConflictError('Choose an available appointment slot', 'INVALID_SLOT');
-  if (slotHasStarted(date, (master.meta as { startTime?: string }).startTime)) throw new ConflictError('This time slot has already started', 'SLOT_PAST');
+  if (slotHasStarted(date, (master.meta as SlotHours | undefined)?.startTime)) throw new ConflictError('This time slot has already started', 'SLOT_PAST');
 
   if (!branchOpenInIndia(date, branch)) {
     throw new ConflictError('This branch is closed on the selected date', 'SLOT_DAY_CLOSED');
+  }
+
+  if (!slotWithinHours(date, branch, master.meta as SlotHours | undefined)) {
+    throw new ConflictError('Choose a slot within branch working hours', 'SLOT_OUTSIDE_HOURS');
   }
 
   const { start, end } = dayRange(date);

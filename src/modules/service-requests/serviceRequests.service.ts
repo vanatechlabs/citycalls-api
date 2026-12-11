@@ -13,7 +13,7 @@ import { BranchModel, IBranch, SubBranchModel } from '../organization/organizati
 import { EmployeeModel } from '../employees/employees.model';
 import { TeamModel } from '../organization/organization.model';
 import { VendorModel } from '../vendors/vendors.model';
-import { NotFoundError, ConflictError, AppError } from '../../lib/errors';
+import { NotFoundError, ConflictError, AppError, ForbiddenError } from '../../lib/errors';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 import { getNextNumber } from '../../lib/numbering';
 import { assertValidTransition, getAllowedTransitions } from '../../lib/statusEngine';
@@ -288,9 +288,7 @@ export async function assertOwnServiceRequestAccess(
     }
   }
 }
-async function resolveBranch(serviceId: string, pinCode: string): Promise<IBranch | null> {
-  const service = await ServiceModel.findById(serviceId);
-  if (!service || !service.active) return null;
+async function resolveBranch(service: { categoryId: Types.ObjectId }, pinCode: string): Promise<IBranch | null> {
 
   return BranchModel.findOne({
     active: true,
@@ -299,12 +297,35 @@ async function resolveBranch(serviceId: string, pinCode: string): Promise<IBranc
   });
 }
 
+type BookingPriceInput = {
+  addressSnapshot: { pinCode: string; state?: string };
+  hours?: number;
+  helpers?: number;
+};
+
+export async function quoteBooking(serviceId: string, data: BookingPriceInput, requireCoverage: boolean) {
+  const service = await ServiceModel.findById(serviceId);
+  if (!service?.active) throw new NotFoundError('Active service not found');
+  const branch = await resolveBranch(service, data.addressSnapshot.pinCode);
+  if (!branch && requireCoverage) throw new ConflictError('Address is outside service coverage', 'NOT_SERVICEABLE');
+  const bookingPrice = await quoteService(service, data, {
+    branchState: branch?.registeredAddress?.state ?? '',
+    customerState: data.addressSnapshot.state ?? '',
+  });
+  return { service, branch, bookingPrice };
+}
+
 export async function createServiceRequest(data: Record<string, unknown> & { addressSnapshot: { pinCode: string } }, actor: AccessTokenPayload) {
-  const branch = await resolveBranch(data.serviceId as string, data.addressSnapshot.pinCode);
-  const service = await ServiceModel.findById(data.serviceId);
-  if (!service || !service.active) throw new NotFoundError('Active service not found');
-  if (!branch && data.source === 'CUSTOMER_APP') throw new ConflictError('Address is outside service coverage', 'NOT_SERVICEABLE');
-  const bookingPrice = await quoteService(service, data as { hours?: number; helpers?: number }, { branchState: branch?.registeredAddress?.state ?? '', customerState: (data.addressSnapshot as { state?: string }).state ?? '' });
+  const attempt = data.source === 'CUSTOMER_APP' && typeof data.bookingAttemptId === 'string'
+    ? { customerId: data.customerId, bookingAttemptId: data.bookingAttemptId }
+    : null;
+  if (attempt) {
+    const existing = await ServiceRequestModel.findOne(attempt);
+    if (existing) return existing;
+  }
+  const { service, branch, bookingPrice } = await quoteBooking(
+    data.serviceId as string, data, data.source === 'CUSTOMER_APP',
+  );
   if (data.expectedTotal !== undefined && data.expectedTotal !== bookingPrice.total) throw new ConflictError('Service price changed. Please review the latest price.', 'PRICE_CHANGED');
   if (data.customerProductId) {
     const product = await CustomerProductModel.findOne({ _id: data.customerProductId, customerId: data.customerId });
@@ -321,10 +342,20 @@ export async function createServiceRequest(data: Record<string, unknown> & { add
 
   const session = await mongoose.startSession();
   let sr!: InstanceType<typeof ServiceRequestModel>;
+  let created = false;
   try { await session.withTransaction(async () => {
+  created = false;
+  if (attempt) {
+    const existing = await ServiceRequestModel.findOne(attempt).session(session);
+    if (existing) {
+      sr = existing;
+      return;
+    }
+  }
   if (branch && data.scheduledDate && data.scheduledSlot) await assertSlotAvailable(branch._id.toString(), data.scheduledDate as Date, data.scheduledSlot as string, undefined, session);
   [sr] = await ServiceRequestModel.create([{
     ...data,
+    bookingAttemptId: attempt?.bookingAttemptId,
     bookingPrice,
     number,
     branchId: branch?._id,
@@ -332,21 +363,30 @@ export async function createServiceRequest(data: Record<string, unknown> & { add
     sla: { dueAt },
     createdBy: actor.sub,
   }], { session });
-  }); } finally { await session.endSession(); }
+  created = true;
+  }); } catch (error) {
+    if (attempt) {
+      const existing = await ServiceRequestModel.findOne(attempt);
+      if (existing) return existing;
+    }
+    throw error;
+  } finally { await session.endSession(); }
+  if (!created) return sr;
 
-  await logActivity({
+  const followUps = await Promise.allSettled([logActivity({
     entityType: 'SERVICE_REQUEST',
     entityId: sr._id.toString(),
     user: actor,
     action: 'CREATED',
     module: 'service-requests',
     reason: branch ? 'Request received and routed to service branch' : 'Request received; branch assignment pending',
-  });
-
-  await trigger('SERVICE_REQUEST_CREATED', {
+  }), trigger('SERVICE_REQUEST_CREATED', {
     recipient: { customerId: data.customerId as string },
     variables: { serviceRequestId: sr._id.toString(), number, serviceName: service.name, symptoms: sr.symptoms, notes: sr.notes, scheduledDate: sr.scheduledDate?.toISOString(), scheduledSlot: sr.scheduledSlot },
-  });
+  })]);
+  for (const result of followUps) {
+    if (result.status === 'rejected') console.error('Booking follow-up failed', sr.id, result.reason);
+  }
 
   return sr;
 }
@@ -454,7 +494,7 @@ interface RescheduleInput {
 // RESCHEDULED transition, so this is unreachable from any other status by a
 // customer (assertValidTransition still enforces that here).
 export async function rescheduleServiceRequest(id: string, input: RescheduleInput, actor: AccessTokenPayload) {
-  const sr = await ServiceRequestModel.findById(id);
+  const sr = await ServiceRequestModel.findById(id).select('+gateAccess +gateArrival');
   if (!sr) throw new NotFoundError('Service request not found');
 
   assertValidTransition('SERVICE_REQUEST', sr.status, 'RESCHEDULED', actor.role);
@@ -465,6 +505,8 @@ export async function rescheduleServiceRequest(id: string, input: RescheduleInpu
   sr.status = 'RESCHEDULED';
   sr.scheduledDate = input.scheduledDate;
   sr.scheduledSlot = input.scheduledSlot;
+  sr.set('gateAccess', undefined);
+  sr.set('gateArrival', undefined);
   const session = await mongoose.startSession();
   try { await session.withTransaction(async () => {
     if (sr.branchId) await assertSlotAvailable(sr.branchId.toString(), input.scheduledDate, input.scheduledSlot, id, session);
@@ -525,25 +567,72 @@ async function assertAssignmentInScope(sr: Pick<IServiceRequest, 'branchId'>, in
   }
 }
 
-export async function assignServiceRequest(id: string, input: AssignInput, actor: AccessTokenPayload) {
-  const sr = await ServiceRequestModel.findById(id);
+interface DispatchLocation {
+  branchId: string;
+  subBranchId?: string;
+}
+
+async function validateDispatch(sr: IServiceRequest, input: AssignInput, location: DispatchLocation, actor: AccessTokenPayload) {
+  const { branchId, subBranchId } = location;
+  if ((sr.branchId && sr.branchId.toString() !== branchId)
+    || (!TERMINAL_ROLES_WITH_BYPASS.includes(actor.role) && branchId !== actor.branchId)) {
+    throw new ForbiddenError('Choose a branch within your dispatch scope');
+  }
+  if (!await BranchModel.exists({ _id: branchId, active: true })) throw new NotFoundError('Active branch not found');
+  if (subBranchId && !await SubBranchModel.exists({ _id: subBranchId, branchId, active: true })) {
+    throw new ConflictError('Choose an active sub-branch within the branch');
+  }
+  if (input.assigneeType === 'EMPLOYEE') {
+    const employee = await EmployeeModel.exists({
+      _id: input.assigneeId, branchId, active: true, ...(subBranchId ? { subBranchId } : {}),
+    });
+    if (!employee) throw new ConflictError('Choose an active employee in the selected branch');
+  } else if (input.assigneeType === 'TEAM') {
+    const team = await TeamModel.findOne({
+      _id: input.assigneeId, branchId, active: true, ...(subBranchId ? { subBranchId } : {}),
+    }).select('subBranchId');
+    if (!team) throw new ConflictError('Choose an active team in the selected branch');
+    location.subBranchId = team.subBranchId?.toString();
+  } else if (!await VendorModel.exists({ _id: input.assigneeId, active: true, blacklisted: { $ne: true } })) {
+    throw new ConflictError('Choose an active vendor');
+  }
+
+  const target = ASSIGNEE_TYPE_TO_STATUS[input.assigneeType];
+  let current = sr.status;
+  if (current === 'NEW' || current === 'NEEDS_MANUAL_BRANCH_ASSIGNMENT') {
+    assertValidTransition('SERVICE_REQUEST', current, 'ASSIGNED_TO_BRANCH', actor.role);
+    current = 'ASSIGNED_TO_BRANCH';
+  } else if (!getAllowedTransitions('SERVICE_REQUEST', current).includes(target) || current === target) {
+    assertValidTransition('SERVICE_REQUEST', current, 'REASSIGNMENT_REQUIRED', actor.role);
+    current = 'REASSIGNMENT_REQUIRED';
+  }
+  if (subBranchId && current !== 'ASSIGNED_TO_SUB_BRANCH') {
+    assertValidTransition('SERVICE_REQUEST', current, 'ASSIGNED_TO_SUB_BRANCH', actor.role);
+    current = 'ASSIGNED_TO_SUB_BRANCH';
+  }
+  assertValidTransition('SERVICE_REQUEST', current, target, actor.role);
+}
+
+export async function assignServiceRequest(id: string, input: AssignInput, actor: AccessTokenPayload, dispatch?: DispatchLocation) {
+  const sr = await ServiceRequestModel.findById(id).select('+gateAccess +gateArrival');
   if (!sr) throw new NotFoundError('Service request not found');
 
   await assertAssignmentInScope(sr, input, actor);
 
   const toStatus = ASSIGNEE_TYPE_TO_STATUS[input.assigneeType];
-  assertValidTransition('SERVICE_REQUEST', sr.status, toStatus, actor.role);
+  if (dispatch) await validateDispatch(sr, input, dispatch, actor);
+  else assertValidTransition('SERVICE_REQUEST', sr.status, toStatus, actor.role);
 
   const fromAssigneeType = sr.assigneeType;
   const fromAssigneeId = sr.assigneeId;
 
   sr.vendorTechnicianUserId = undefined;
+  sr.set('gateAccess', undefined);
+  sr.set('gateArrival', undefined);
   sr.assigneeType = input.assigneeType;
   sr.assigneeId = input.assigneeId as never;
   sr.status = toStatus;
-  await sr.save();
-
-  await AssignmentHistoryModel.create({
+  const history = {
     serviceRequestId: id,
     fromAssigneeType,
     fromAssigneeId,
@@ -554,7 +643,34 @@ export async function assignServiceRequest(id: string, input: AssignInput, actor
     actorId: actor.sub,
     actorRole: actor.role,
     method: input.method,
-  });
+  };
+  if (dispatch) {
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        if (!sr.branchId && sr.scheduledDate && sr.scheduledSlot) {
+          await assertSlotAvailable(dispatch.branchId, sr.scheduledDate, sr.scheduledSlot, sr.id, session);
+        }
+        const result = await ServiceRequestModel.updateOne(
+          { _id: id, updatedAt: sr.updatedAt },
+          {
+            $set: {
+              branchId: dispatch.branchId, assigneeType: input.assigneeType,
+              assigneeId: input.assigneeId, status: toStatus,
+              ...(dispatch.subBranchId ? { subBranchId: dispatch.subBranchId } : {}),
+            },
+            $unset: { vendorTechnicianUserId: 1, gateAccess: 1, gateArrival: 1, ...(!dispatch.subBranchId ? { subBranchId: 1 } : {}) },
+          },
+          { session },
+        );
+        if (!result.matchedCount) throw new ConflictError('Assignment changed. Refresh and try again');
+        await AssignmentHistoryModel.create([history], { session });
+      });
+    } finally { await session.endSession(); }
+  } else {
+    await sr.save();
+    await AssignmentHistoryModel.create(history);
+  }
 
   emitServiceRequestAssigned(id, { serviceRequestId: id, assigneeType: input.assigneeType, assigneeId: input.assigneeId });
   if (input.assigneeType === 'VENDOR' || input.assigneeType === 'TEAM') {
@@ -579,11 +695,11 @@ export async function assignServiceRequest(id: string, input: AssignInput, actor
     }
   }
 
-  return sr;
+  return dispatch ? ServiceRequestModel.findById(id).orFail() : sr;
 }
 
 export async function cancelServiceRequest(id: string, reason: string, actor: AccessTokenPayload) {
-  const sr = await ServiceRequestModel.findById(id);
+  const sr = await ServiceRequestModel.findById(id).select('+gateAccess +gateArrival');
   if (!sr) throw new NotFoundError('Service request not found');
 
   assertValidTransition('SERVICE_REQUEST', sr.status, 'CANCELLED', actor.role);
@@ -592,6 +708,8 @@ export async function cancelServiceRequest(id: string, reason: string, actor: Ac
   sr.status = 'CANCELLED';
   sr.cancelledAt = new Date();
   sr.cancelReason = reason;
+  sr.set('gateAccess', undefined);
+  sr.set('gateArrival', undefined);
   await sr.save();
 
   await logActivity({

@@ -1,9 +1,12 @@
 import mongoose, { Types } from 'mongoose';
+import request from 'supertest';
+import { createApp } from '../../src/app';
+import { UserModel } from '../../src/modules/users/users.model';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { MasterModel } from '../../src/modules/config/master.model';
 import { ServiceModel } from '../../src/modules/catalog/catalog.model';
 import { CustomerModel } from '../../src/modules/customers/customers.model';
-import { BranchModel } from '../../src/modules/organization/organization.model';
+import { BranchModel, TeamModel } from '../../src/modules/organization/organization.model';
 import { ServiceRequestModel } from '../../src/modules/service-requests/serviceRequests.model';
 import { ServiceVisitModel } from '../../src/modules/field-execution/serviceVisits.model';
 import { InvoiceModel } from '../../src/modules/finance/invoices.model';
@@ -11,16 +14,17 @@ import { ProformaInvoiceModel } from '../../src/modules/finance/proformaInvoices
 import { PaymentReceiptModel } from '../../src/modules/finance/paymentReceipts.model';
 import { OtpModel } from '../../src/modules/auth/otp.model';
 import { quoteService } from '../../src/modules/catalog/servicePricing';
-import { createServiceRequest, updateStatus, verifyCompletionOtp } from '../../src/modules/service-requests/serviceRequests.service';
+import { assignServiceRequest, createServiceRequest, updateStatus, verifyCompletionOtp } from '../../src/modules/service-requests/serviceRequests.service';
 import { completeVisit, processSyncBatch } from '../../src/modules/field-execution/serviceVisits.service';
 import { getProformaInvoice, acceptProformaInvoice, listProformaInvoices } from '../../src/modules/finance/proformaInvoices.service';
 import { recordPayment } from '../../src/modules/finance/payments.service';
 import { createDirectInvoice } from '../../src/modules/finance/invoices.service';
 import { getEstimate } from '../../src/modules/finance/estimates.service';
 import { EstimateModel } from '../../src/modules/finance/estimates.model';
-import { AccessTokenPayload } from '../../src/lib/jwt';
-import { indiaDayRange } from '../../src/lib/indiaDate';
-import { VendorModel } from '../../src/modules/vendors/vendors.model';
+import { AccessTokenPayload, signAccessToken } from '../../src/lib/jwt';
+import { assertSlotAvailable, getAppointmentSlots } from '../../src/modules/appointment-slots/appointmentSlots.service';
+import { indiaDay, indiaDayRange } from '../../src/lib/indiaDate';
+import { VendorModel, VendorTechnicianModel } from '../../src/modules/vendors/vendors.model';
 import { VendorInvoiceModel, VendorPayoutModel } from '../../src/modules/vendors/vendorFinance.model';
 import { createVendorPayout, approveVendorInvoice, markPayoutPaid } from '../../src/modules/vendors/vendorFinance.service';
 import { convertEstimateToProforma } from '../../src/modules/finance/proformaInvoices.service';
@@ -28,7 +32,7 @@ import { convertProformaToInvoice } from '../../src/modules/finance/invoices.ser
 
 jest.mock('../../src/lib/notifications', () => ({ trigger: jest.fn(async () => undefined) }));
 jest.mock('../../src/lib/auditLog', () => ({ logActivity: jest.fn(async () => undefined) }));
-jest.mock('../../src/realtime', () => ({ emitServiceRequestStatusChanged: jest.fn(), emitServiceRequestAssigned: jest.fn(), emitTechnicianLocationUpdated: jest.fn() }));
+jest.mock('../../src/realtime', () => ({ emitServiceRequestStatusChanged: jest.fn(), emitServiceRequestAssigned: jest.fn(), emitGateAccessChanged: jest.fn(), emitTechnicianLocationUpdated: jest.fn(), emitNotificationNew: jest.fn() }));
 jest.mock('../../src/lib/pdfGenerator', () => ({ generateDocumentPdf: jest.fn(async () => '/receipt.pdf') }));
 jest.mock('../../src/lib/permissionCache', () => ({ getDataScope: (role: string) => role === 'SUPER_ADMIN' ? 'ALL' : 'OWN' }));
 jest.mock('../../src/lib/statusEngine', () => ({ assertValidTransition: jest.fn(), getAllowedTransitions: () => [] }));
@@ -99,6 +103,38 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     const bill = await createDirectInvoice({ customerId: customer.id, branchId: branch.id, serviceRequestId: sr.id, items: [{ description: 'Tampered', qty: 1, unitPrice: 1 }] }, admin);
     expect(bill.total).toBe(250);
   });
+  it('returns one booking for concurrent retries of the same attempt', async () => {
+    await MasterModel.create({ masterType: 'APPOINTMENT_SLOT', key: 'MORNING', label: 'Morning', active: true });
+    const data = {
+      serviceId: fixed.id, customerId: customer.id, addressSnapshot: address, source: 'CUSTOMER_APP',
+      scheduledDate: new Date(Date.now() + 3 * 86400000), scheduledSlot: 'Morning',
+      bookingAttemptId: '2ca115d7-98d2-4ff8-8c74-1069a971ba2e',
+    };
+    const bookings = await Promise.all([
+      createServiceRequest(data, customerActor),
+      createServiceRequest(data, customerActor),
+    ]);
+    expect(bookings[0].id).toBe(bookings[1].id);
+    expect(await ServiceRequestModel.countDocuments()).toBe(1);
+  });
+  it('lists and enforces the same branch opening hours', async () => {
+    const date = new Date(Date.now() + 3 * 86400000);
+    const day = new Date(indiaDay(date) + 'T12:00:00Z').getUTCDay();
+    branch.workingHours = [{ day, openTime: '10:00', closeTime: '18:00', closed: false }];
+    await branch.save();
+    await MasterModel.create([
+      { masterType: 'APPOINTMENT_SLOT', key: 'EARLY', label: 'Early', meta: { startTime: '08:00', endTime: '10:00' } },
+      { masterType: 'APPOINTMENT_SLOT', key: 'OPEN', label: 'Open', meta: { startTime: '10:00', endTime: '12:00' } },
+    ]);
+    const past = await getAppointmentSlots(branch.id, new Date(Date.now() - 7 * 86400000));
+    expect(past).toEqual({ dayClosed: true, slots: [] });
+    const { slots } = await getAppointmentSlots(branch.id, date);
+    expect(slots.find(slot => slot.key === 'EARLY')?.available).toBe(false);
+    expect(slots.find(slot => slot.key === 'OPEN')?.available).toBe(true);
+    await expect(assertSlotAvailable(branch.id, date, 'Early')).rejects.toThrow('working hours');
+    await expect(assertSlotAvailable(branch.id, date, 'Open')).resolves.toBeUndefined();
+  });
+
   it('prevents concurrent bookings from taking the last slot twice', async () => {
     await MasterModel.create({ masterType: 'APPOINTMENT_SLOT', key: 'MORNING', label: 'Morning', active: true });
     const date = new Date(Date.now() + 3 * 86400000);
@@ -107,6 +143,69 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
     expect(await ServiceRequestModel.countDocuments()).toBe(1);
   });
+  it('shares a Mygate invite with the allocated technician, and clears it on dispatch', async () => {
+    const vendor = await VendorModel.create({ companyName: 'Vendor', commissionModel: 'FIXED' });
+    const technician = await UserModel.create({
+      name: 'Allocated technician', mobile: '9000000015', passwordHash: 'unused',
+      role: 'VENDOR_TECHNICIAN', vendorId: vendor._id,
+    });
+    const techActor: AccessTokenPayload = { sub: technician.id, role: 'VENDOR_TECHNICIAN', vendorId: vendor.id };
+    await VendorTechnicianModel.create({ userId: technician._id, vendorId: vendor._id });
+    const app = createApp();
+    const base = '/api/v1/service-requests';
+    const auth = (actor: AccessTokenPayload) => 'Bearer ' + signAccessToken(actor);
+    const date = new Date();
+    await MasterModel.create({ masterType: 'APPOINTMENT_SLOT', key: 'MORNING', label: 'Morning', active: true });
+    const quote = await request(app).post(base + '/quote').set('Authorization', auth(customerActor))
+      .send({ serviceId: fixed.id, addressSnapshot: address }).expect(200);
+    const booking = await request(app).post(base).set('Authorization', auth(customerActor)).send({
+      customerId: customer.id, serviceId: fixed.id, source: 'CUSTOMER_APP', addressSnapshot: address,
+      expectedTotal: quote.body.data.total, scheduledDate: date, scheduledSlot: 'Morning',
+    }).expect(201);
+    const sr = { id: String(booking.body.data._id) };
+    const jobPath = base + '/' + sr.id;
+    const team = await TeamModel.create({ name: 'Dispatch team', branchId: branch.id });
+    await request(app).post(jobPath + '/dispatch').set('Authorization', auth(admin))
+      .send({ assigneeType: 'TEAM', assigneeId: team.id, branchId: branch.id }).expect(200)
+      .expect(response => expect(response.body.data.status).toBe('ASSIGNED_TO_TEAM'));
+    await request(app).post(jobPath + '/dispatch').set('Authorization', auth(admin))
+      .send({ assigneeType: 'VENDOR', assigneeId: vendor.id, branchId: branch.id }).expect(200);
+    await request(app).patch(jobPath + '/vendor-technician').set('Authorization', auth(admin))
+      .send({ technicianUserId: technician.id }).expect(200);
+    await request(app).get(jobPath).set('Authorization', auth(techActor)).expect(200);
+    const path = jobPath + '/gate-access';
+    const gate = await request(app).get(path).set('Authorization', auth(customerActor)).expect(200);
+    const invite = { visitVersion: gate.body.data.visitVersion, society: 'Test Society', tower: 'A', flat: '104', inviteCode: '456789' };
+    await request(app).put(path).set('Authorization', auth(customerActor)).send(invite).expect(200);
+    await request(app).get(path).set('Authorization', auth(techActor)).expect(200)
+      .expect(response => expect(response.body.data.inviteCode).toBe(invite.inviteCode));
+    await request(app).get(path).set('Authorization', auth(admin)).expect(200)
+      .expect(response => expect(response.body.data.inviteCode).toBeUndefined());
+    await request(app).get(path).set('Authorization', auth({ ...techActor, sub: new Types.ObjectId().toString() })).expect(404);
+    await request(app).patch(path).set('Authorization', auth(techActor)).send({ arrival: 'BLOCKED' }).expect(200);
+    await request(app).put(path).set('Authorization', auth(customerActor)).send(invite).expect(409);
+    await request(app).get(path).set('Authorization', auth(customerActor)).expect(200)
+      .expect(response => expect(response.body.data.arrival).toBe('BLOCKED'));
+
+    await expect(assignServiceRequest(sr.id, {
+      assigneeType: 'VENDOR', assigneeId: new Types.ObjectId().toString(), method: 'MANUAL',
+    }, admin, { branchId: branch.id })).rejects.toThrow('active vendor');
+    expect((await ServiceRequestModel.findById(sr.id))?.status).toBe('ASSIGNED_TO_VENDOR');
+    const replacement = await VendorModel.create({ companyName: 'Replacement', commissionModel: 'FIXED' });
+    await assignServiceRequest(sr.id, {
+      assigneeType: 'VENDOR', assigneeId: replacement.id, method: 'MANUAL',
+    }, admin, { branchId: branch.id });
+    expect(await ServiceRequestModel.findById(sr.id).select('+gateAccess')).toMatchObject({
+      status: 'ASSIGNED_TO_VENDOR', assigneeId: replacement._id,
+    });
+    expect((await ServiceRequestModel.findById(sr.id).select('+gateAccess'))?.gateAccess).toBeUndefined();
+    await request(app).get(path).set('Authorization', auth(techActor)).expect(404);
+    await request(app).post(jobPath + '/cancel').set('Authorization', auth(customerActor))
+      .send({ reason: 'Appointment no longer needed' }).expect(200);
+    await request(app).get(jobPath).set('Authorization', auth(customerActor)).expect(200)
+      .expect(response => expect(response.body.data.status).toBe('CANCELLED'));
+  });
+
   it('blocks customer self-recorded collections before touching any invoice', async () => {
     await expect(recordPayment(new Types.ObjectId().toString(), { idempotencyKey: 'customer-forgery', amount: 250, method: 'CASH' }, customerActor)).rejects.toThrow('Customers cannot');
   });

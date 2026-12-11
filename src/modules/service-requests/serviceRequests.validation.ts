@@ -11,9 +11,17 @@ const addressSnapshotSchema = z.object({
   country: z.string().default('India'),
 });
 
+export const bookingQuoteSchema = z.object({
+  serviceId: z.string().regex(/^[a-f0-9]{24}$/i),
+  addressSnapshot: addressSnapshotSchema,
+  hours: z.number().int().min(1).max(16).optional(),
+  helpers: z.number().int().min(1).max(4).optional(),
+});
+
 export const createServiceRequestSchema = z.object({
   hours: z.number().int().min(1).max(16).optional(),
   helpers: z.number().int().min(1).max(4).optional(),
+  bookingAttemptId: z.string().uuid().optional(),
   expectedTotal: z.number().nonnegative().optional(),
   customerId: z.string(),
   customerProductId: z.string().optional(),
@@ -45,6 +53,14 @@ export const assignSchema = z.object({
 });
 
 export const reassignSchema = assignSchema;
+const dispatchId = z.string().regex(/^[a-f0-9]{24}$/i);
+
+export const dispatchSchema = z.object({
+  assigneeType: z.enum(['EMPLOYEE', 'TEAM', 'VENDOR']),
+  assigneeId: dispatchId,
+  branchId: dispatchId,
+  subBranchId: dispatchId.optional(),
+});
 
 export const cancelSchema = z.object({
   reason: z.string().min(1),

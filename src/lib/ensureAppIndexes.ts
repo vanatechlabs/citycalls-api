@@ -1,3 +1,4 @@
+import { ServiceRequestModel } from '../modules/service-requests/serviceRequests.model';
 import { InvoiceModel } from '../modules/finance/invoices.model';
 import { ProformaInvoiceModel } from '../modules/finance/proformaInvoices.model';
 import { PaymentReceiptModel } from '../modules/finance/paymentReceipts.model';
@@ -16,7 +17,7 @@ import { CampaignRecipientModel } from '../modules/marketing/campaignRecipients.
 // restarted. Set REQUIRE_APP_INDEXES=true to refuse to start instead.
 export async function ensureAppIndexes() {
   const failed: string[] = [];
-  for (const model of [InvoiceModel, ProformaInvoiceModel, PaymentReceiptModel, VendorInvoiceModel, VendorPayoutModel, GatewayPaymentModel, EstimateSyncModel, NotificationTemplateModel, CampaignModel, CampaignRecipientModel]) {
+  for (const model of [ServiceRequestModel, InvoiceModel, ProformaInvoiceModel, PaymentReceiptModel, VendorInvoiceModel, VendorPayoutModel, GatewayPaymentModel, EstimateSyncModel, NotificationTemplateModel, CampaignModel, CampaignRecipientModel]) {
     try {
       await model.createIndexes();
     } catch (error) {

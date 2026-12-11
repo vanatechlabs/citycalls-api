@@ -4,10 +4,11 @@ import { UserModel } from '../users/users.model';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { NotFoundError, ForbiddenError, ConflictError } from '../../lib/errors';
 import { logActivity } from '../../lib/auditLog';
+import { emitServiceRequestAssigned } from '../../realtime';
 import { trigger } from '../../lib/notifications';
 
 export async function allocateVendorTechnician(jobId: string, technicianUserId: string | null, actor: AccessTokenPayload, reason?: string) {
-  const job = await ServiceRequestModel.findById(jobId);
+  const job = await ServiceRequestModel.findById(jobId).select('+gateAccess +gateArrival');
   if (!job || job.assigneeType !== 'VENDOR' || !job.assigneeId) throw new NotFoundError('Vendor job not found');
   const privileged = ['ADMIN', 'SUPER_ADMIN'].includes(actor.role);
   if (!privileged && (!['VENDOR_OWNER', 'VENDOR_MANAGER'].includes(actor.role) || actor.vendorId !== job.assigneeId.toString())) throw new ForbiddenError('Only this vendor’s owner/manager can allocate the job');
@@ -21,9 +22,22 @@ export async function allocateVendorTechnician(jobId: string, technicianUserId: 
     if (!membership || !user) throw new ConflictError('Choose an active technician belonging to this vendor', 'INVALID_TECHNICIAN');
   }
   const previous = job.vendorTechnicianUserId;
-  job.vendorTechnicianUserId = technicianUserId as never;
-  await job.save();
+  if ((previous?.toString() ?? null) === technicianUserId) {
+    return ServiceRequestModel.findById(jobId).orFail();
+  }
+  const updated = await ServiceRequestModel.findOneAndUpdate(
+    { _id: jobId, updatedAt: job.updatedAt },
+    {
+      $set: { vendorTechnicianUserId: technicianUserId },
+      $unset: { gateAccess: 1, gateArrival: 1 },
+    },
+    { new: true },
+  );
+  if (!updated) throw new ConflictError('Assignment changed. Refresh and try again');
   await logActivity({ entityType: 'SERVICE_REQUEST', entityId: jobId, user: actor, action: 'TECHNICIAN_ALLOCATED', module: 'service-requests', oldValue: { technicianUserId: previous }, newValue: { technicianUserId }, reason });
+  emitServiceRequestAssigned(jobId, {
+    serviceRequestId: jobId, assigneeType: 'VENDOR', assigneeId: job.assigneeId.toString(),
+  });
   if (technicianUserId) await trigger('SERVICE_REQUEST_ASSIGNED', { recipient: { userId: technicianUserId }, variables: { serviceRequestId: jobId } });
-  return job;
+  return updated;
 }
