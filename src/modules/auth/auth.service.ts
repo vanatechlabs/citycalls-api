@@ -87,19 +87,25 @@ async function issueTokens(user: IUser, meta: SessionMeta, expiresAt: Date = ref
   };
 }
 
+// What a sign-in identifier looks up: an email (has "@"), a mobile number
+// (digits) or otherwise a username.
+export function loginLookup(identifier: string): { email: string } | { mobile: string } | { username: string } {
+  const value = identifier.trim();
+  if (value.includes('@')) return { email: value.toLowerCase() };
+  if (/^\d+$/.test(value)) return { mobile: value };
+  return { username: value.toLowerCase() };
+}
+
 export async function login(identifier: string, password: string, meta: SessionMeta): Promise<AuthResult> {
-  const isEmail = identifier.includes('@');
-  const user = await UserModel.findOne(
-    isEmail ? { email: identifier.toLowerCase() } : { mobile: identifier }
-  ).select('+passwordHash');
+  const user = await UserModel.findOne(loginLookup(identifier)).select('+passwordHash');
 
   if (!user || user.status !== 'ACTIVE') {
-    throw new UnauthorizedError('Incorrect email/mobile or password');
+    throw new UnauthorizedError('Incorrect username/email/mobile or password');
   }
 
   const passwordMatches = await bcrypt.compare(password, user.passwordHash);
   if (!passwordMatches) {
-    throw new UnauthorizedError('Incorrect email/mobile or password');
+    throw new UnauthorizedError('Incorrect username/email/mobile or password');
   }
 
   user.lastLoginAt = new Date();
@@ -280,4 +286,18 @@ export async function getMe(userId: string) {
   const obj = user.toObject();
   delete (obj as { passwordHash?: string }).passwordHash;
   return { ...obj, permissions };
+}
+
+// Push tokens stored on the User itself — for vendor staff, who have no
+// Employee/Customer record to hang them on. A device token belongs to one
+// account at a time, so it is pulled from any other user first (shared phone,
+// logout + login as someone else).
+export async function registerUserFcmToken(userId: string, token: string): Promise<void> {
+  await UserModel.updateMany({ _id: { $ne: userId }, fcmTokens: token }, { $pull: { fcmTokens: token } });
+  const res = await UserModel.updateOne({ _id: userId }, { $addToSet: { fcmTokens: token } });
+  if (res.matchedCount === 0) throw new NotFoundError('User not found');
+}
+
+export async function unregisterUserFcmToken(userId: string, token: string): Promise<void> {
+  await UserModel.updateOne({ _id: userId }, { $pull: { fcmTokens: token } });
 }

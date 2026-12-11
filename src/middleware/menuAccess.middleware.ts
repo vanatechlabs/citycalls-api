@@ -44,8 +44,10 @@ const API_MENUS: { prefix: string; keys: string[] }[] = [
   { prefix: '/websites/city-calls/location-pages', keys: ['Blog Section::*'] },
   { prefix: '/websites/city-calls/seo', keys: ['SEO Section::SEO Manager'] },
   { prefix: '/websites/city-calls/social-links', keys: ['SEO Section::Social Media'] },
+  { prefix: '/websites/city-calls/footer', keys: ['Website Section::Footer'] },
+  { prefix: '/websites/city-calls/seo-files', keys: ['SEO Section::SEO Manager'] },
   { prefix: '/websites/city-calls/navbar', keys: ['Admin Section::Navbar List'] },
-  { prefix: '/registrations', keys: ['Service Call Section::*'] },
+  { prefix: '/registrations', keys: ['Service Call Section::*', 'Help Now Call Section::*'] },
   { prefix: '/call-enquiries', keys: ['Call Enquiry Section::*'] },
   { prefix: '/customer-profiles', keys: ['Customer Section::*'] },
   { prefix: '/enquiries', keys: ['Enquiry Section::*'] },
@@ -85,6 +87,17 @@ const API_MENUS: { prefix: string; keys: string[] }[] = [
 
 // The user's own things (FCM token, availability) stay open to everyone.
 const ALWAYS_OPEN = ['/employees/me', '/customers/me'];
+
+// Field roles work only from the vendor mobile app, never the admin sidebar
+// these menus describe — a menu list set on one of them (even by mistake)
+// would otherwise block every job action they take (sync, payments,
+// estimates). Their access is already limited by role permissions and the
+// own-job checks on each route.
+const FIELD_ROLES = new Set(['EMPLOYEE', 'TECHNICIAN', 'VENDOR_TECHNICIAN']);
+
+export function isExemptFromMenuAccess(role: string): boolean {
+  return role === 'SUPER_ADMIN' || FIELD_ROLES.has(role);
+}
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 const matches = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
@@ -135,7 +148,7 @@ export async function menuAccessGuard(req: Request, _res: Response, next: NextFu
     }
 
     const access = await loadAccess(userId);
-    if (access.role === 'SUPER_ADMIN' || !Array.isArray(access.menuAccess)) return next();
+    if (isExemptFromMenuAccess(access.role) || !Array.isArray(access.menuAccess)) return next();
     if (hasAnyMenu(access.menuAccess, keys)) return next();
     next(new ForbiddenError("You don't have access to this menu"));
   } catch (error) {

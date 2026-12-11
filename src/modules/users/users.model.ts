@@ -3,6 +3,8 @@ import { Role, USER_STATUSES, UserStatus } from './users.types';
 
 export interface IUser extends Document {
   name: string;
+  // Optional sign-in name (e.g. "vansh"), as an alternative to email/mobile.
+  username?: string;
   email?: string;
   mobile: string;
   passwordHash: string;
@@ -21,6 +23,9 @@ export interface IUser extends Document {
   // Admin Section → Menu Access). Unset = every menu their role allows.
   // Only hides menus — page access is still enforced by role permissions.
   menuAccess?: string[];
+  // Push tokens for users with no Employee/Customer record of their own —
+  // vendor staff (VENDOR_OWNER/MANAGER/TECHNICIAN) on the vendor mobile app.
+  fcmTokens?: string[];
   // Unset on the bootstrap Super Admin created directly by the seed script
   // (not through this model's create flow) — shown as "System (seed)" on
   // the frontend, not backfilled.
@@ -33,6 +38,7 @@ export interface IUser extends Document {
 const userSchema = new Schema<IUser>(
   {
     name: { type: String, required: true, trim: true },
+    username: { type: String, trim: true, lowercase: true },
     email: { type: String, trim: true, lowercase: true },
     mobile: { type: String, required: true, unique: true, trim: true },
     passwordHash: { type: String, required: true, select: false },
@@ -53,6 +59,7 @@ const userSchema = new Schema<IUser>(
     lastLoginAt: { type: Date },
     // default undefined: not stored until Menu Access is first saved.
     menuAccess: { type: [String], default: undefined },
+    fcmTokens: { type: [String], default: undefined },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
@@ -60,6 +67,8 @@ const userSchema = new Schema<IUser>(
 );
 
 userSchema.index({ role: 1 });
+// Sparse: most users have no username.
+userSchema.index({ username: 1 }, { unique: true, sparse: true });
 userSchema.index({ branchId: 1 });
 
 export const UserModel = model<IUser>('User', userSchema);
