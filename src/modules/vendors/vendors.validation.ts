@@ -71,6 +71,19 @@ export const listVendorsQuerySchema = z.object({
   q: z.string().optional(),
 });
 
+// Vendor owner/manager onboarding their own technician from the field app:
+// creates the login (OTP on this mobile) and the team membership together.
+export const inviteVendorTechnicianSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  mobile: z.string().trim().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit mobile number'),
+  skills: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+});
+
+export const updateVendorTechnicianSchema = z.object({
+  active: z.boolean().optional(),
+  skills: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+}).refine((value) => value.active !== undefined || value.skills !== undefined, 'Nothing to update');
+
 export const createVendorTechnicianSchema = z.object({
   userId: z.string(),
   vendorId: z.string(),

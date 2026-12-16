@@ -8,6 +8,8 @@ import {
   blacklistVendorSchema,
   listVendorsQuerySchema,
   createVendorTechnicianSchema,
+  inviteVendorTechnicianSchema,
+  updateVendorTechnicianSchema,
 } from './vendors.validation';
 import * as ctrl from './vendors.controller';
 
@@ -33,6 +35,20 @@ router.post(
   requirePermission('vendors', 'edit'),
   validate(createVendorTechnicianSchema),
   ctrl.createVendorTechnicianHandler
+);
+router.post(
+  '/vendors/:id/technicians/invite',
+  authMiddleware,
+  requirePermission('vendors', 'edit'),
+  validate(inviteVendorTechnicianSchema),
+  ctrl.inviteVendorTechnicianHandler
+);
+router.patch(
+  '/vendors/:id/technicians/:technicianId',
+  authMiddleware,
+  requirePermission('vendors', 'edit'),
+  validate(updateVendorTechnicianSchema),
+  ctrl.updateVendorTechnicianHandler
 );
 
 export default router;

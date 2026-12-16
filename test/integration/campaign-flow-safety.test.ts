@@ -1,4 +1,4 @@
-﻿import mongoose, { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import express from 'express';
 import request from 'supertest';
@@ -13,10 +13,13 @@ import { NotificationTemplateModel } from '../../src/modules/notifications/notif
 import { sendCampaignNow, processQueuedCampaignRecipients, queueDueScheduledCampaigns } from '../../src/modules/marketing/campaigns.service';
 import { runCampaignSchedulerOnce } from '../../src/jobs/campaignScheduler';
 import { assertFileAllowed } from '../../src/lib/fileStorage';
-import { parseCampaignNumbers, scheduleInputIndia, scheduleIsoIndia } from '../../../citycalls-admin/src/lib/campaignForm';
+import { parseCampaignNumbers, scheduleInputIndia, scheduleIsoIndia } from '../../../admin-panel/src/lib/campaignForm';
 
 jest.mock('../../src/lib/auditLog', () => ({ logActivity: jest.fn(async () => undefined) }));
 jest.mock('../../src/lib/permissionCache', () => ({ getDataScope: (role: string) => role === 'SUPER_ADMIN' ? 'ALL' : undefined }));
+
+// env is readonly in app code; tests flip the provider switch directly.
+const aisensy = env.aisensy as { enabled: boolean; apiKey: string };
 
 describe('Campaign HTTP, transaction, scheduler and provider-boundary flow', () => {
   jest.setTimeout(180000);
@@ -28,15 +31,15 @@ describe('Campaign HTTP, transaction, scheduler and provider-boundary flow', () 
   const provider = jest.fn();
   const numbers = (count: number) => Array.from({ length: count }, (_, i) => String(9000000000 + i));
   const input = (extra: Record<string, unknown> = {}) => ({ name: 'Test campaign', channel: 'WHATSAPP', providerCampaignName: 'Exact Live Campaign', templateParams: [], audienceFilter: { recipientTypes: ['MANUAL'], manualMobiles: ['9876543210'] }, ...extra });
-  const post = (path: string, data?: unknown) => request(app).post(path).set('Authorization', `Bearer ${token}`).send(data);
-  const patch = (id: string, data: unknown) => request(app).patch(`/campaigns/${id}`).set('Authorization', `Bearer ${token}`).send(data);
+  const post = (path: string, data?: object) => request(app).post(path).set('Authorization', `Bearer ${token}`).send(data);
+  const patch = (id: string, data: object) => request(app).patch(`/campaigns/${id}`).set('Authorization', `Bearer ${token}`).send(data);
   const create = async (extra: Record<string, unknown> = {}) => { const res = await post('/campaigns', input(extra)); expect(res.status).toBe(201); return res.body.data; };
   beforeAll(async () => {
     // This disposable database is unrelated to local/production MongoDB.
     db = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     await mongoose.connect(db.getUri());
     await Promise.all([CampaignModel.init(), CampaignRecipientModel.init(), CustomerModel.init(), NotificationTemplateModel.init()]);
-    env.aisensy.enabled = true; env.aisensy.apiKey = 'test-key-never-sent';
+    aisensy.enabled = true; aisensy.apiKey = 'test-key-never-sent';
     token = signAccessToken(actor);
     global.fetch = provider;
   });
@@ -44,7 +47,7 @@ describe('Campaign HTTP, transaction, scheduler and provider-boundary flow', () 
   beforeEach(async () => {
     await Promise.all([CampaignModel.deleteMany({}), CampaignRecipientModel.deleteMany({}), CustomerModel.deleteMany({}), NotificationTemplateModel.deleteMany({})]);
     provider.mockReset(); provider.mockImplementation(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
-    env.aisensy.enabled = true;
+    aisensy.enabled = true;
   });
   it('keeps omitted params empty and needs no unrelated local WhatsApp template', async () => {
     const created = await create({ templateParams: undefined });
@@ -107,11 +110,11 @@ describe('Campaign HTTP, transaction, scheduler and provider-boundary flow', () 
   it('shows scheduler configuration errors and retries after configuration is restored', async () => {
     const created = await create({ scheduledAt: new Date(Date.now() + 3600000).toISOString() });
     await CampaignModel.updateOne({ _id: created._id }, { $set: { scheduledAt: new Date(Date.now() - 60000) } });
-    env.aisensy.enabled = false;
+    aisensy.enabled = false;
     await queueDueScheduledCampaigns();
     const failed = await CampaignModel.findById(created._id);
     expect(failed?.status).toBe('SCHEDULED'); expect(failed?.lastError).toMatch(/not configured/);
-    env.aisensy.enabled = true;
+    aisensy.enabled = true;
     await CampaignModel.updateOne({ _id: created._id }, { $unset: { nextQueueAttemptAt: 1 } });
     await runCampaignSchedulerOnce();
     expect(provider).toHaveBeenCalledTimes(1);

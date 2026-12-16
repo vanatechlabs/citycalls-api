@@ -4,6 +4,8 @@ import { verifyAccessToken } from '../lib/jwt';
 import { corsOrigins } from '../config/env';
 import { isCustomerRole, resolveOwnCustomerId } from '../lib/ownCustomerScope';
 import { ServiceRequestModel } from '../modules/service-requests/serviceRequests.model';
+import { assertOwnServiceRequestAccess } from '../modules/service-requests/serviceRequests.service';
+import { getDataScope } from '../lib/permissionCache';
 
 // Rooms and events per docs/08-system-architecture.md §4. Real-time is required
 // from day one, not deferred — this module is wired in server.ts at boot.
@@ -36,27 +38,30 @@ export function initRealtime(httpServer: HttpServer): SocketIOServer {
     // client only cares about specific requests it's viewing. Mirrors
     // assertOwnServiceRequestAccess's REST-side check: a CUSTOMER/
     // BUSINESS_CUSTOMER caller may only join a room for their own Service
-    // Request; other roles (staff/technician) aren't scoped here yet, same
-    // gap as the REST side for those roles.
+    // Request; every other role is held to its serviceRequests view scope.
     socket.on('service-request:join', async (serviceRequestId: unknown, ack?: (ok: boolean) => void) => {
       try {
         if (typeof serviceRequestId !== 'string' || !serviceRequestId) return ack?.(false);
+        if (!/^[a-f0-9]{24}$/i.test(serviceRequestId)) return ack?.(false);
         if (isCustomerRole(user.role)) {
           const sr = await ServiceRequestModel.findById(serviceRequestId).select('customerId');
           const ownCustomerId = await resolveOwnCustomerId(user.sub);
           if (!sr || !ownCustomerId || sr.customerId.toString() !== ownCustomerId) {
             return ack?.(false);
           }
-        } else if (user.role === 'VENDOR_TECHNICIAN' || user.role === 'VENDOR_OWNER' || user.role === 'VENDOR_MANAGER') {
-          // Vendor staff follow only their own jobs: the assigned technician,
-          // or the owner/manager of the vendor the job is assigned to.
-          if (!/^[a-f0-9]{24}$/i.test(serviceRequestId)) return ack?.(false);
+        } else {
+          // Everyone else gets exactly what GET /service-requests/:id would
+          // give them: same permission, same data scope (branch, own, vendor).
+          const scope = getDataScope(user.role, 'serviceRequests', 'view');
+          if (!scope) return ack?.(false);
           const sr = await ServiceRequestModel.findById(serviceRequestId)
-            .select('assigneeType assigneeId vendorTechnicianUserId').lean();
-          const allowed = !!sr && (user.role === 'VENDOR_TECHNICIAN'
-            ? sr.vendorTechnicianUserId?.toString() === user.sub
-            : sr.assigneeType === 'VENDOR' && !!user.vendorId && sr.assigneeId?.toString() === user.vendorId);
-          if (!allowed) return ack?.(false);
+            .select('customerId assigneeType assigneeId vendorTechnicianUserId branchId subBranchId').lean();
+          if (!sr) return ack?.(false);
+          try {
+            await assertOwnServiceRequestAccess(sr, scope, user);
+          } catch {
+            return ack?.(false);
+          }
         }
         socket.join(`service-request:${serviceRequestId}`);
         ack?.(true);

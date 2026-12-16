@@ -1,5 +1,9 @@
 import { VendorModel, VendorTechnicianModel } from './vendors.model';
-import { NotFoundError, ForbiddenError } from '../../lib/errors';
+import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
+import { Types } from 'mongoose';
+import { NotFoundError, ForbiddenError, ConflictError } from '../../lib/errors';
+import { UserModel } from '../users/users.model';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { DataScope } from '../users/users.types';
@@ -90,4 +94,59 @@ export async function getOwnVendorTechnician(userId: string) {
 
 export async function createVendorTechnician(data: Record<string, unknown>) {
   return VendorTechnicianModel.create(data);
+}
+
+// Adds a technician to a vendor's team from the vendor app. A brand-new
+// number gets a VENDOR_TECHNICIAN login (they sign in with OTP); an existing
+// technician account with no vendor, or already this vendor's, is linked.
+// Any other existing account (a customer, staff, another vendor's
+// technician) is refused rather than silently converted.
+export async function inviteVendorTechnician(vendorId: string, input: { name: string; mobile: string; skills: string[] }) {
+  const vendor = await VendorModel.findById(vendorId).select('active blacklisted');
+  if (!vendor) throw new NotFoundError('Vendor not found');
+  if (vendor.blacklisted || vendor.active === false) throw new ConflictError('This vendor account is not active');
+
+  let user = await UserModel.findOne({ mobile: input.mobile });
+  if (user) {
+    const sameVendor = user.vendorId?.toString() === vendorId;
+    if (user.role !== 'VENDOR_TECHNICIAN' || (user.vendorId && !sameVendor)) {
+      throw new ConflictError('This mobile number is already registered with another account. Contact CityCalls support.', 'MOBILE_IN_USE');
+    }
+    if (user.status !== 'ACTIVE') throw new ConflictError('This technician account is not active. Contact CityCalls support.', 'USER_INACTIVE');
+    if (!user.vendorId) {
+      user.vendorId = new Types.ObjectId(vendorId);
+      await user.save();
+    }
+  } else {
+    user = await UserModel.create({
+      name: input.name,
+      mobile: input.mobile,
+      passwordHash: await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12),
+      role: 'VENDOR_TECHNICIAN',
+      status: 'ACTIVE',
+      vendorId,
+    });
+  }
+
+  const existing = await VendorTechnicianModel.findOne({ userId: user._id });
+  if (existing && existing.vendorId.toString() !== vendorId) {
+    throw new ConflictError('This technician belongs to another vendor.', 'MOBILE_IN_USE');
+  }
+  await VendorTechnicianModel.updateOne(
+    { userId: user._id },
+    { $set: { vendorId, active: true, ...(input.skills.length ? { skills: input.skills } : {}) } },
+    { upsert: true },
+  );
+  return VendorTechnicianModel.findOne({ userId: user._id }).populate('userId', 'name mobile');
+}
+
+export async function updateVendorTechnician(vendorId: string, technicianId: string, input: { active?: boolean; skills?: string[] }) {
+  if (!Types.ObjectId.isValid(technicianId)) throw new NotFoundError('Technician not found');
+  const updated = await VendorTechnicianModel.findOneAndUpdate(
+    { _id: technicianId, vendorId },
+    { $set: input },
+    { new: true },
+  ).populate('userId', 'name mobile');
+  if (!updated) throw new NotFoundError('Technician not found');
+  return updated;
 }

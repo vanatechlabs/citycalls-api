@@ -4,6 +4,7 @@ import { CustomerModel } from '../../src/modules/customers/customers.model';
 import { NotificationTemplateModel, NotificationModel } from '../../src/modules/notifications/notificationTemplates.model';
 import { CampaignModel } from '../../src/modules/marketing/campaigns.model';
 import { trigger } from '../../src/lib/notifications';
+import { env } from '../../src/config/env';
 import { createCampaign, sendCampaignNow } from '../../src/modules/marketing/campaigns.service';
 import { AccessTokenPayload } from '../../src/lib/jwt';
 
@@ -64,10 +65,21 @@ describe('Notification trigger + campaign flow (real in-memory MongoDB)', () => 
       { triggerKey: 'TEST_TRIGGER', channel: 'WHATSAPP', bodyTemplate: 'Hello {{name}}', variables: ['name'] },
     ]);
 
-    await trigger('TEST_TRIGGER', {
-      recipient: { customerId },
-      variables: { name: 'Notify Customer' },
-    });
+    // WhatsApp is switched on here explicitly (instead of depending on a
+    // developer's local .env) so the unmapped-campaign failure path below
+    // is exercised the same way on every machine and in CI.
+    const aisensy = env.aisensy as { enabled: boolean; apiKey: string };
+    const saved = { ...aisensy };
+    aisensy.enabled = true;
+    aisensy.apiKey = aisensy.apiKey || 'test-key-never-sent';
+    try {
+      await trigger('TEST_TRIGGER', {
+        recipient: { customerId },
+        variables: { name: 'Notify Customer' },
+      });
+    } finally {
+      Object.assign(aisensy, saved);
+    }
 
     const notifications = await NotificationModel.find({ triggerKey: 'TEST_TRIGGER' });
     expect(notifications).toHaveLength(3);

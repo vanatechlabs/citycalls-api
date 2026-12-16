@@ -3,6 +3,7 @@ import * as vendorService from './vendors.service';
 import { sendSuccess, paramAsString } from '../../lib/apiResponse';
 import { ScopedRequest } from '../../middleware/permission.middleware';
 import { UnauthorizedError, ForbiddenError } from '../../lib/errors';
+import { logActivity } from '../../lib/auditLog';
 
 // Blacklisting/deleting a vendor is an administrative action a vendor must
 // never be able to direct at itself, regardless of scope match — distinct
@@ -96,6 +97,32 @@ export async function listVendorTechniciansHandler(req: ScopedRequest, res: Resp
     await vendorService.assertVendorAccessInScope(id, req.scope, req.user);
     const technicians = await vendorService.listVendorTechnicians(id);
     sendSuccess(res, technicians, 'Vendor technicians fetched successfully');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function inviteVendorTechnicianHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user || !req.scope) throw new UnauthorizedError();
+    const id = paramAsString(req.params.id);
+    await vendorService.assertVendorAccessInScope(id, req.scope, req.user);
+    const technician = await vendorService.inviteVendorTechnician(id, req.body);
+    await logActivity({ entityType: 'VENDOR', entityId: id, user: req.user, action: 'VENDOR_TECHNICIAN_INVITED', module: 'vendors', newValue: { technicianId: technician?.id } });
+    sendSuccess(res, technician, 'Technician added. They can sign in with OTP on this number.', null, 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateVendorTechnicianHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user || !req.scope) throw new UnauthorizedError();
+    const id = paramAsString(req.params.id);
+    await vendorService.assertVendorAccessInScope(id, req.scope, req.user);
+    const technician = await vendorService.updateVendorTechnician(id, paramAsString(req.params.technicianId), req.body);
+    await logActivity({ entityType: 'VENDOR', entityId: id, user: req.user, action: 'VENDOR_TECHNICIAN_UPDATED', module: 'vendors', newValue: req.body });
+    sendSuccess(res, technician, 'Technician updated');
   } catch (err) {
     next(err);
   }
