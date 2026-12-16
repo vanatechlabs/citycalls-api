@@ -9,6 +9,9 @@ const addressSnapshotSchema = z.object({
   state: z.string().min(1),
   pinCode: z.string().regex(/^\d{6}$/),
   country: z.string().default('India'),
+  // Map pin chosen at booking: lets the field app navigate and lets the API
+  // tell the resident when their technician is close.
+  geo: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
 });
 
 export const bookingQuoteSchema = z.object({

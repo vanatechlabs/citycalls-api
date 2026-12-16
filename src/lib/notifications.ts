@@ -230,7 +230,11 @@ async function deliverOne(
           notification.status = 'FAILED';
           notification.failureReason = 'No push token registered for recipient';
         } else {
-          const result = await sendPush({ tokens: contact.fcmTokens, title: subject ?? 'CityCalls', body, data: { triggerKey } });
+          const result = await sendPush({ tokens: contact.fcmTokens, title: subject ?? 'CityCalls', body, data: {
+            triggerKey,
+            // Lets the app open the exact job on tap. Never carries codes.
+            ...(typeof variables.serviceRequestId === 'string' ? { serviceRequestId: variables.serviceRequestId } : {}),
+          } });
           if (result.invalidTokens.length > 0) {
             if (contact.customerId) {
               await CustomerModel.updateOne({ _id: contact.customerId }, { $pull: { fcmTokens: { $in: result.invalidTokens } } });

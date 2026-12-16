@@ -298,9 +298,10 @@ export async function verifyCompletionOtpHandler(req: ScopedRequest, res: Respon
 
 export async function locationPingHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
+    if (!req.user || !req.scope) throw new UnauthorizedError();
     const { lat, lng } = req.body as { lat: number; lng: number };
-    await srService.recordLocationPing(paramAsString(req.params.id), { lat, lng });
-    sendSuccess(res, null, 'Location ping recorded');
+    const result = await srService.recordLocationPing(paramAsString(req.params.id), { lat, lng }, req.scope, req.user);
+    sendSuccess(res, result, 'Location ping recorded');
   } catch (err) {
     next(err);
   }

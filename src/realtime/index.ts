@@ -47,6 +47,16 @@ export function initRealtime(httpServer: HttpServer): SocketIOServer {
           if (!sr || !ownCustomerId || sr.customerId.toString() !== ownCustomerId) {
             return ack?.(false);
           }
+        } else if (user.role === 'VENDOR_TECHNICIAN' || user.role === 'VENDOR_OWNER' || user.role === 'VENDOR_MANAGER') {
+          // Vendor staff follow only their own jobs: the assigned technician,
+          // or the owner/manager of the vendor the job is assigned to.
+          if (!/^[a-f0-9]{24}$/i.test(serviceRequestId)) return ack?.(false);
+          const sr = await ServiceRequestModel.findById(serviceRequestId)
+            .select('assigneeType assigneeId vendorTechnicianUserId').lean();
+          const allowed = !!sr && (user.role === 'VENDOR_TECHNICIAN'
+            ? sr.vendorTechnicianUserId?.toString() === user.sub
+            : sr.assigneeType === 'VENDOR' && !!user.vendorId && sr.assigneeId?.toString() === user.vendorId);
+          if (!allowed) return ack?.(false);
         }
         socket.join(`service-request:${serviceRequestId}`);
         ack?.(true);

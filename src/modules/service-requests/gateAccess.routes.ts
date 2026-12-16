@@ -50,19 +50,27 @@ function canReportArrival(job: Awaited<ReturnType<typeof getScopedJob>>['job']) 
   return canShare(job) && !!job.scheduledDate && indiaDay(job.scheduledDate) === indiaDay(new Date());
 }
 
-function currentInvite(job: Awaited<ReturnType<typeof getScopedJob>>['job']) {
-  const invite = job.gateAccess;
-  if (!canShare(job) || invite?.technicianUserId?.toString() !== job.vendorTechnicianUserId?.toString()
-    || invite?.scheduledDate?.getTime() !== job.scheduledDate?.getTime()
-    || invite?.scheduledSlot !== job.scheduledSlot) return undefined;
-  return invite;
+type ScopedJob = Awaited<ReturnType<typeof getScopedJob>>['job'];
+type VisitBound = { technicianUserId?: { toString(): string }; scheduledDate?: Date; scheduledSlot?: string };
+
+// An invite or arrival report belongs to one visit: this technician, on this
+// day and slot. A reschedule or technician change makes it stale.
+function forCurrentVisit<T extends VisitBound>(job: ScopedJob, record: T | undefined): T | undefined {
+  if (!record || !canShare(job) || record.technicianUserId?.toString() !== job.vendorTechnicianUserId?.toString()
+    || record.scheduledDate?.getTime() !== job.scheduledDate?.getTime()
+    || record.scheduledSlot !== job.scheduledSlot) return undefined;
+  return record;
 }
+
+const currentInvite = (job: ScopedJob) => forCurrentVisit(job, job.gateAccess);
+const currentArrival = (job: ScopedJob) => forCurrentVisit(job, job.gateArrival);
 
 gateAccessRouter.get(path, ...access, async (req: ScopedRequest, res: Response, next: NextFunction) => {
   try {
     const { job, user } = await getScopedJob(req);
     const eligible = canShare(job);
     const record = currentInvite(job);
+    const arrival = currentArrival(job);
     const technician = eligible ? await UserModel.findById(job.vendorTechnicianUserId).select('name').lean() : null;
     const customer = isCustomerRole(user.role);
     res.set('Cache-Control', 'private, no-store');
@@ -77,8 +85,8 @@ gateAccessRouter.get(path, ...access, async (req: ScopedRequest, res: Response, 
       tower: record?.tower,
       flat: record?.flat,
       canReportArrival: user.role === 'VENDOR_TECHNICIAN' && canReportArrival(job),
-      arrival: eligible ? job.gateArrival?.state : undefined,
-      arrivalAt: eligible ? job.gateArrival?.reportedAt : undefined,
+      arrival: arrival?.state,
+      arrivalAt: arrival?.reportedAt,
       inviteCode: customer || user.sub === job.vendorTechnicianUserId?.toString() ? record?.inviteCode : undefined,
     });
   } catch (error) { next(error); }
@@ -140,16 +148,29 @@ gateAccessRouter.patch(path, ...access, validate(arrival), async (req: ScopedReq
     if (!canReportArrival(job)) {
       throw new ConflictError('You can report gate arrival on the appointment day');
     }
+    const previous = currentArrival(job)?.state;
     const result = await ServiceRequestModel.updateOne(
       { _id: job.id, updatedAt: job.updatedAt },
-      { $set: { gateArrival: { state: req.body.arrival, reportedAt: new Date() } } },
+      {
+        $set: {
+          gateArrival: {
+            state: req.body.arrival,
+            reportedAt: new Date(),
+            technicianUserId: job.vendorTechnicianUserId,
+            scheduledDate: job.scheduledDate,
+            scheduledSlot: job.scheduledSlot,
+          },
+        },
+      },
     );
     if (!result.matchedCount) throw new ConflictError('The visit changed. Refresh before updating arrival');
     await logActivity({ entityType: 'SERVICE_REQUEST', entityId: job.id, user, action: 'GATE_ARRIVAL_REPORTED', module: 'service-requests', newValue: { arrival: req.body.arrival } });
     emitGateAccessChanged(job.id);
     sendSuccess(res, null, 'Gate arrival updated');
-    if (req.body.arrival === 'BLOCKED' && job.gateArrival?.state !== 'BLOCKED') {
-      void trigger('GATE_ENTRY_BLOCKED', {
+    // Tell the resident once per state change: at the gate (so they can
+    // approve the entry in Mygate if the guard calls) or blocked.
+    if (req.body.arrival !== previous) {
+      void trigger(req.body.arrival === 'BLOCKED' ? 'GATE_ENTRY_BLOCKED' : 'GATE_TECHNICIAN_AT_GATE', {
         recipient: { customerId: job.customerId.toString() },
         variables: { serviceRequestId: job.id, number: job.number },
       });

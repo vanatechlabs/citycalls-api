@@ -4,7 +4,7 @@ import { UserModel } from '../users/users.model';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { NotFoundError, ForbiddenError, ConflictError } from '../../lib/errors';
 import { logActivity } from '../../lib/auditLog';
-import { emitServiceRequestAssigned } from '../../realtime';
+import { emitGateAccessChanged, emitServiceRequestAssigned } from '../../realtime';
 import { trigger } from '../../lib/notifications';
 
 export async function allocateVendorTechnician(jobId: string, technicianUserId: string | null, actor: AccessTokenPayload, reason?: string) {
@@ -38,6 +38,15 @@ export async function allocateVendorTechnician(jobId: string, technicianUserId: 
   emitServiceRequestAssigned(jobId, {
     serviceRequestId: jobId, assigneeType: 'VENDOR', assigneeId: job.assigneeId.toString(),
   });
+  emitGateAccessChanged(jobId);
+  // A Mygate invite names one visitor: the resident must revoke it in Mygate
+  // and share a fresh one for the new technician.
+  if (job.gateAccess) {
+    void trigger('GATE_INVITE_CLEARED', {
+      recipient: { customerId: job.customerId.toString() },
+      variables: { serviceRequestId: jobId, number: job.number },
+    });
+  }
   if (technicianUserId) await trigger('SERVICE_REQUEST_ASSIGNED', { recipient: { userId: technicianUserId }, variables: { serviceRequestId: jobId } });
   return updated;
 }

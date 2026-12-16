@@ -21,6 +21,7 @@ import { addBusinessMinutes } from '../../lib/businessCalendar';
 import { resolvePolicy } from '../../lib/policyResolver';
 import { logActivity } from '../../lib/auditLog';
 import { trigger } from '../../lib/notifications';
+import { addressPoint, distanceMeters } from '../../lib/geoDistance';
 import { emitServiceRequestStatusChanged, emitServiceRequestAssigned, emitTechnicianLocationUpdated } from '../../realtime';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { DataScope } from '../users/users.types';
@@ -1132,6 +1133,57 @@ export async function verifyCompletionOtp(serviceRequestId: string, otp: string)
 
 // Periodic technician-location ping while TECHNICIAN_EN_ROUTE — docs/manish/09 §5.
 // Event-based, not a continuous GPS trail (docs/08-system-architecture.md §4).
-export async function recordLocationPing(serviceRequestId: string, geo: { lat: number; lng: number }): Promise<void> {
-  emitTechnicianLocationUpdated(serviceRequestId, { serviceRequestId, geo, at: new Date() });
+// Only someone who can see the job may broadcast a location for it, and only
+// while the technician is actually on the way — otherwise any field login
+// could move another job's technician on the customer's map.
+//
+// Also the arrival alert: the first ping inside NEARBY_RADIUS_M of the
+// booking's map pin tells the resident once per visit, so they can be home,
+// tell the guard, or have the Mygate invite ready.
+export const NEARBY_RADIUS_M = 500;
+
+export async function recordLocationPing(
+  serviceRequestId: string,
+  geo: { lat: number; lng: number },
+  scope: DataScope,
+  user: AccessTokenPayload,
+): Promise<{ distanceMeters: number | null; nearbyAlertSent: boolean }> {
+  if (CUSTOMER_ROLES_FOR_SCOPE.includes(user.role)) throw new ForbiddenError('Only field staff can share a live location');
+  if (!Types.ObjectId.isValid(serviceRequestId)) throw new NotFoundError('Service request not found');
+  const sr = await ServiceRequestModel.findById(serviceRequestId)
+    .select('status number customerId assigneeType assigneeId vendorTechnicianUserId branchId subBranchId addressSnapshot scheduledDate scheduledSlot +arrivalAlert')
+    .lean();
+  if (!sr) throw new NotFoundError('Service request not found');
+  await assertOwnServiceRequestAccess(sr, scope, user);
+  if (sr.status !== 'TECHNICIAN_EN_ROUTE') throw new ConflictError('Live location is shared only while travelling to the customer');
+
+  const destination = addressPoint(sr.addressSnapshot);
+  const distance = destination ? Math.round(distanceMeters(geo, destination)) : null;
+  emitTechnicianLocationUpdated(serviceRequestId, { serviceRequestId, geo, at: new Date(), distanceMeters: distance });
+
+  let nearbyAlertSent = false;
+  if (distance !== null && distance <= NEARBY_RADIUS_M) {
+    const technicianUserId = sr.vendorTechnicianUserId ?? new Types.ObjectId(user.sub);
+    const existing = sr.arrivalAlert;
+    const alreadySent = !!existing
+      && existing.technicianUserId?.toString() === technicianUserId.toString()
+      && existing.scheduledDate?.getTime() === sr.scheduledDate?.getTime()
+      && existing.scheduledSlot === sr.scheduledSlot;
+    if (!alreadySent) {
+      // Compare-and-set so two overlapping pings can't both notify.
+      const claimed = await ServiceRequestModel.updateOne(
+        { _id: sr._id, 'arrivalAlert.sentAt': existing?.sentAt ?? { $exists: false } },
+        { $set: { arrivalAlert: { technicianUserId, scheduledDate: sr.scheduledDate, scheduledSlot: sr.scheduledSlot, sentAt: new Date() } } },
+        { timestamps: false },
+      );
+      if (claimed.modifiedCount) {
+        nearbyAlertSent = true;
+        void trigger('TECHNICIAN_NEARBY', {
+          recipient: { customerId: sr.customerId.toString() },
+          variables: { serviceRequestId, number: sr.number, distance: distance < 100 ? 'less than 100 m' : `about ${Math.round(distance / 50) * 50} m` },
+        });
+      }
+    }
+  }
+  return { distanceMeters: distance, nearbyAlertSent };
 }

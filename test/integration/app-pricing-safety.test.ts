@@ -29,6 +29,7 @@ import { VendorInvoiceModel, VendorPayoutModel } from '../../src/modules/vendors
 import { createVendorPayout, approveVendorInvoice, markPayoutPaid } from '../../src/modules/vendors/vendorFinance.service';
 import { convertEstimateToProforma } from '../../src/modules/finance/proformaInvoices.service';
 import { convertProformaToInvoice } from '../../src/modules/finance/invoices.service';
+import { trigger } from '../../src/lib/notifications';
 
 jest.mock('../../src/lib/notifications', () => ({ trigger: jest.fn(async () => undefined) }));
 jest.mock('../../src/lib/auditLog', () => ({ logActivity: jest.fn(async () => undefined) }));
@@ -186,6 +187,50 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     await request(app).put(path).set('Authorization', auth(customerActor)).send(invite).expect(409);
     await request(app).get(path).set('Authorization', auth(customerActor)).expect(200)
       .expect(response => expect(response.body.data.arrival).toBe('BLOCKED'));
+    expect(trigger).toHaveBeenCalledWith('GATE_ENTRY_BLOCKED', expect.anything());
+    (trigger as jest.Mock).mockClear();
+    await request(app).patch(path).set('Authorization', auth(techActor)).send({ arrival: 'AT_GATE' }).expect(200);
+    expect(trigger).toHaveBeenCalledWith('GATE_TECHNICIAN_AT_GATE', expect.objectContaining({
+      variables: expect.not.objectContaining({ inviteCode: expect.anything() }),
+    }));
+    // A changed visit slot makes the old invite and arrival report stale.
+    await ServiceRequestModel.updateOne({ _id: sr.id }, { $set: { scheduledSlot: 'Evening' } });
+    await request(app).get(path).set('Authorization', auth(techActor)).expect(200)
+      .expect(response => {
+        expect(response.body.data.eligible).toBe(true);
+        expect(response.body.data.status).toBe('NO_INVITE');
+        expect(response.body.data.arrival).toBeUndefined();
+        expect(response.body.data.inviteCode).toBeUndefined();
+      });
+    await ServiceRequestModel.updateOne({ _id: sr.id }, { $set: { scheduledSlot: 'Morning' } });
+    // Live location: only the assigned technician, only while en route.
+    const ping = { lat: 28.6, lng: 77.2 };
+    await request(app).post(jobPath + '/location-ping').set('Authorization', auth({ ...techActor, sub: new Types.ObjectId().toString() })).send(ping).expect(404);
+    await request(app).post(jobPath + '/location-ping').set('Authorization', auth(techActor)).send(ping).expect(409);
+    await request(app).post(jobPath + '/location-ping').set('Authorization', auth(customerActor)).send(ping).expect(403);
+    // Nearby alert: one notification per visit when inside 500 m of the pin.
+    await ServiceRequestModel.updateOne({ _id: sr.id }, { $set: { status: 'TECHNICIAN_EN_ROUTE', 'addressSnapshot.geo': { lat: 28.6, lng: 77.2 } } });
+    (trigger as jest.Mock).mockClear();
+    await request(app).post(jobPath + '/location-ping').set('Authorization', auth(techActor)).send({ lat: 28.65, lng: 77.2 }).expect(200)
+      .expect(response => expect(response.body.data).toMatchObject({ nearbyAlertSent: false }));
+    expect(trigger).not.toHaveBeenCalledWith('TECHNICIAN_NEARBY', expect.anything());
+    await request(app).post(jobPath + '/location-ping').set('Authorization', auth(techActor)).send({ lat: 28.6018, lng: 77.2 }).expect(200)
+      .expect(response => expect(response.body.data.nearbyAlertSent).toBe(true));
+    await request(app).post(jobPath + '/location-ping').set('Authorization', auth(techActor)).send({ lat: 28.6005, lng: 77.2 }).expect(200)
+      .expect(response => expect(response.body.data.nearbyAlertSent).toBe(false));
+    expect((trigger as jest.Mock).mock.calls.filter(([key]) => key === 'TECHNICIAN_NEARBY')).toHaveLength(1);
+    await ServiceRequestModel.updateOne({ _id: sr.id }, { $set: { status: 'ASSIGNED_TO_VENDOR' } });
+    // Technician substitution clears the invite and tells the resident.
+    const fresh = await request(app).get(path).set('Authorization', auth(customerActor)).expect(200);
+    await request(app).put(path).set('Authorization', auth(customerActor))
+      .send({ ...invite, visitVersion: fresh.body.data.visitVersion }).expect(200);
+    (trigger as jest.Mock).mockClear();
+    await request(app).patch(jobPath + '/vendor-technician').set('Authorization', auth(admin))
+      .send({ technicianUserId: null }).expect(200);
+    expect(trigger).toHaveBeenCalledWith('GATE_INVITE_CLEARED', expect.anything());
+    expect((await ServiceRequestModel.findById(sr.id).select('+gateAccess +gateArrival'))?.gateAccess).toBeUndefined();
+    await request(app).patch(jobPath + '/vendor-technician').set('Authorization', auth(admin))
+      .send({ technicianUserId: technician.id }).expect(200);
 
     await expect(assignServiceRequest(sr.id, {
       assigneeType: 'VENDOR', assigneeId: new Types.ObjectId().toString(), method: 'MANUAL',

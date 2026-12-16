@@ -53,6 +53,7 @@ interface IAddressSnapshot {
   state: string;
   pinCode: string;
   country: string;
+  geo?: { lat: number; lng: number };
 }
 
 // docs/09-database-architecture.md §2 "service_requests".
@@ -68,9 +69,21 @@ export interface IServiceRequest extends Document {
     scheduledDate: Date;
     scheduledSlot: string;
   };
+  // "Technician is nearby" sent to the resident — once per visit.
+  arrivalAlert?: {
+    technicianUserId?: Types.ObjectId;
+    scheduledDate?: Date;
+    scheduledSlot?: string;
+    sentAt: Date;
+  };
   gateArrival?: {
     state: 'AT_GATE' | 'BLOCKED';
     reportedAt: Date;
+    // The visit the report belongs to — a reschedule or technician change
+    // makes an old arrival report stale instead of carrying it over.
+    technicianUserId?: Types.ObjectId;
+    scheduledDate?: Date;
+    scheduledSlot?: string;
   };
   bookingPrice?: BookingPrice;
   completionVerifiedAt?: Date;
@@ -125,10 +138,22 @@ const serviceRequestSchema = new Schema<IServiceRequest>(
       }, { _id: false }),
       select: false,
     },
+    arrivalAlert: {
+      type: new Schema<IServiceRequest['arrivalAlert']>({
+        technicianUserId: Schema.Types.ObjectId,
+        scheduledDate: Date,
+        scheduledSlot: String,
+        sentAt: Date,
+      }, { _id: false }),
+      select: false,
+    },
     gateArrival: {
       type: new Schema<IServiceRequest['gateArrival']>({
         state: { type: String, enum: ['AT_GATE', 'BLOCKED'] },
         reportedAt: Date,
+        technicianUserId: Schema.Types.ObjectId,
+        scheduledDate: Date,
+        scheduledSlot: String,
       }, { _id: false }),
       select: false,
     },
@@ -146,6 +171,7 @@ const serviceRequestSchema = new Schema<IServiceRequest>(
       state: { type: String, required: true },
       pinCode: { type: String, required: true },
       country: { type: String, default: 'India' },
+      geo: { type: new Schema({ lat: Number, lng: Number }, { _id: false }), required: false },
     },
     serviceId: { type: Schema.Types.ObjectId, ref: 'Service', required: true },
     branchId: { type: Schema.Types.ObjectId, ref: 'Branch' },
