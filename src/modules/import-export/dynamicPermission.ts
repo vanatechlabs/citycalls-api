@@ -1,5 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { getDataScope } from '../../lib/permissionCache';
+import { menuGrantScope } from '../../lib/menuGrants';
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../../lib/errors';
 import { ScopedRequest } from '../../middleware/permission.middleware';
 import { paramAsString } from '../../lib/apiResponse';
@@ -25,7 +26,7 @@ export function requireEntityPermission(action: 'export' | 'import') {
       next(new NotFoundError(`Unknown ${action} entity: ${entity}`));
       return;
     }
-    const scope = getDataScope(req.user.role, def.permissionModule, action);
+    const scope = getDataScope(req.user.role, def.permissionModule, action) ?? menuGrantScope(req.menuAccess, def.permissionModule, action);
     if (!scope) {
       next(new ForbiddenError(`Role ${req.user.role} lacks permission for ${def.permissionModule}.${action}`));
       return;

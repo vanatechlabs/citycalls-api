@@ -6,6 +6,7 @@ import { SessionModel } from './sessions.model';
 import { OtpModel } from './otp.model';
 import { PasswordResetModel } from './passwordReset.model';
 import { RolePermissionModel } from '../config/rolePermissions.model';
+import { menuGrantedPermissions } from '../../lib/menuGrants';
 import { DataScope } from '../users/users.types';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../../lib/jwt';
 import { UnauthorizedError, NotFoundError, AppError } from '../../lib/errors';
@@ -281,6 +282,13 @@ export async function getMe(userId: string) {
   for (const g of grants) {
     permissions[g.module] = permissions[g.module] ?? {};
     permissions[g.module][g.action] = g.dataScope;
+  }
+  // Menus ticked for them in Menu Access bring their modules too (lib/menuGrants).
+  if (Array.isArray(user.menuAccess) && user.role !== 'SUPER_ADMIN') {
+    for (const g of menuGrantedPermissions(user.menuAccess)) {
+      permissions[g.module] = permissions[g.module] ?? {};
+      permissions[g.module][g.action] ??= 'ALL';
+    }
   }
 
   const obj = user.toObject();

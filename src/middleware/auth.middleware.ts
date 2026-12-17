@@ -5,6 +5,9 @@ import { loadUserAccess } from '../lib/userAccess';
 
 export interface AuthenticatedRequest extends Request {
   user?: AccessTokenPayload;
+  // The user's Menu Access list (unset = all menus / exempt role) — its
+  // ticked menus also grant their modules (lib/menuGrants).
+  menuAccess?: string[];
 }
 
 // Verifies the JWT and attaches the decoded payload to req.user — with the
@@ -34,6 +37,9 @@ export async function authMiddleware(req: AuthenticatedRequest, _res: Response, 
     }
     const { role, branchId, subBranchId, teamId, vendorId } = access;
     req.user = { ...payload, role, branchId, subBranchId, teamId, vendorId };
+    // Grants only add access, so they apply to every role with a list (EMPLOYEE
+    // staff use the admin too); Super Admin has everything already.
+    if (Array.isArray(access.menuAccess) && role !== 'SUPER_ADMIN') req.menuAccess = access.menuAccess;
     next();
   } catch (error) {
     next(error);
