@@ -1,5 +1,5 @@
-import { clearMenuAccessCache } from '../../middleware/menuAccess.middleware';
-import { UserModel } from './users.model';
+import { clearUserAccessCache } from '../../lib/userAccess';
+import { MENU_ACCESS_VERSION, UserModel } from './users.model';
 import { CustomRoleModel } from './customRoles.model';
 import { RolePermissionModel } from '../config/rolePermissions.model';
 import { NotFoundError, ConflictError, ValidationError } from '../../lib/errors';
@@ -349,6 +349,8 @@ export async function updateUser(id: string, data: Record<string, unknown>, acto
     .populate('createdBy', 'name')
     .populate('updatedBy', 'name');
   if (!user) throw new NotFoundError('User not found');
+  // A new role / status / branch applies on their very next request.
+  clearUserAccessCache(id);
 
   // Deactivating a user revokes all their active sessions immediately.
   if (data.status === 'INACTIVE') {
@@ -361,9 +363,9 @@ export async function updateUser(id: string, data: Record<string, unknown>, acto
 // Which admin sidebar menus a user sees; null clears the list (all menus).
 export async function updateMenuAccess(id: string, menuAccess: string[] | null, actorId: string) {
   const update = menuAccess === null
-    ? { $unset: { menuAccess: 1 }, $set: { updatedBy: actorId } }
-    : { $set: { menuAccess: [...new Set(menuAccess)], updatedBy: actorId } };
-  clearMenuAccessCache(id);
+    ? { $unset: { menuAccess: 1, menuAccessVersion: 1 }, $set: { updatedBy: actorId } }
+    : { $set: { menuAccess: [...new Set(menuAccess)], menuAccessVersion: MENU_ACCESS_VERSION, updatedBy: actorId } };
+  clearUserAccessCache(id);
   const user = await UserModel.findByIdAndUpdate(id, update, { new: true })
     .populate('createdBy', 'name')
     .populate('updatedBy', 'name');
@@ -380,6 +382,7 @@ export async function deleteUser(id: string, actor: AccessTokenPayload) {
   if (!user) throw new NotFoundError('User not found');
 
   await user.deleteOne();
+  clearUserAccessCache(id);
   await SessionModel.updateMany({ userId: id, revokedAt: { $exists: false } }, { revokedAt: new Date() });
   await logActivity({
     entityType: 'USER',

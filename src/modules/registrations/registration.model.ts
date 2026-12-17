@@ -36,6 +36,8 @@ export interface StageNote {
 export interface StatusHistoryEntry {
   from?: RegistrationStatus;
   to: RegistrationStatus;
+  // Moved to Pending as "Part Pending" (waiting for a spare part).
+  partPending?: boolean;
   note?: string;
   by: RegistrationActor;
   at: Date;
@@ -112,6 +114,9 @@ export interface IRegistration extends Document {
 
   couponCode?: string;
   status: RegistrationStatus;
+  // A Pending call waiting for a spare part — still in the Pending Call list,
+  // tagged "Part Pending". Cleared when the call leaves Pending.
+  partPending?: boolean;
   lifecycleVersion?: number;
   // Note of the latest status move (every move's note is in statusHistory).
   lastNote?: StageNote;
@@ -158,6 +163,7 @@ const statusHistorySchema = new Schema<StatusHistoryEntry>(
   {
     from: { type: String, enum: REGISTRATION_STATUSES },
     to: { type: String, enum: REGISTRATION_STATUSES, required: true },
+    partPending: { type: Boolean },
     note: { type: String, trim: true, maxlength: 1000 },
     by: { type: actorSchema, required: true },
     at: { type: Date, required: true },
@@ -202,6 +208,7 @@ const registrationSchema = new Schema<IRegistration>(
 
     couponCode: { type: String, trim: true, uppercase: true, maxlength: 40 },
     status: { type: String, enum: REGISTRATION_STATUSES, default: 'NEW' },
+    partPending: { type: Boolean },
     lifecycleVersion: { type: Number, default: REGISTRATION_LIFECYCLE_VERSION },
     lastNote: { type: stageNoteSchema },
     activationNote: { type: stageNoteSchema },

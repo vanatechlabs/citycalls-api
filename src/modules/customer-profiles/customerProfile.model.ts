@@ -29,6 +29,9 @@ export interface ICityCallsCustomer extends Document {
   // enquiry from the same mobile brings the profile back.
   deletedAt?: Date;
   deletedBy?: ActorSnapshot;
+  // A New Enquiry (no service call) closed from All Customers. Their next
+  // call / enquiry (lastSeenAt after this) makes them New again.
+  enquiryClosed?: { at: Date; by: ActorSnapshot; note: string };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +52,12 @@ const customerSchema = new Schema<ICityCallsCustomer>(
     lastSource: { type: String, enum: CUSTOMER_ACTIVITY_SOURCES, required: true },
     deletedAt: { type: Date },
     deletedBy: { type: actorSnapshotSchema },
+    enquiryClosed: {
+      type: new Schema(
+        { at: { type: Date, required: true }, by: { type: actorSnapshotSchema, required: true }, note: { type: String, trim: true, maxlength: 1000 } },
+        { _id: false }
+      ),
+    },
   },
   { timestamps: true }
 );

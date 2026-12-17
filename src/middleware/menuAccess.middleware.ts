@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { verifyAccessToken } from '../lib/jwt';
 import { ForbiddenError } from '../lib/errors';
-import { UserModel } from '../modules/users/users.model';
+import { loadUserAccess } from '../lib/userAccess';
 
 // Admin Section → Menu Access also blocks changes behind hidden menus: a user
 // with a menu list can't POST/PUT/PATCH/DELETE on an API that belongs only to
@@ -115,23 +115,6 @@ export function hasAnyMenu(allowed: string[], keys: string[]) {
   );
 }
 
-// Short cache so every write doesn't hit the database for the user's list.
-const CACHE_MS = 30_000;
-const cache = new Map<string, { role: string; menuAccess?: string[]; at: number }>();
-
-export function clearMenuAccessCache(userId: string) {
-  cache.delete(userId);
-}
-
-async function loadAccess(userId: string) {
-  const hit = cache.get(userId);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit;
-  const user = await UserModel.findById(userId).select('role menuAccess').lean();
-  const entry = { role: user?.role ?? '', menuAccess: user?.menuAccess, at: Date.now() };
-  cache.set(userId, entry);
-  return entry;
-}
-
 export async function menuAccessGuard(req: Request, _res: Response, next: NextFunction) {
   try {
     if (!WRITE_METHODS.has(req.method)) return next();
@@ -147,7 +130,8 @@ export async function menuAccessGuard(req: Request, _res: Response, next: NextFu
       return next();
     }
 
-    const access = await loadAccess(userId);
+    const access = await loadUserAccess(userId);
+    if (!access) return next(); // the route's own auth answers 401
     if (isExemptFromMenuAccess(access.role) || !Array.isArray(access.menuAccess)) return next();
     if (hasAnyMenu(access.menuAccess, keys)) return next();
     next(new ForbiddenError("You don't have access to this menu"));

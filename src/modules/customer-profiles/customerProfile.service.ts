@@ -1,8 +1,12 @@
+import { Model, PipelineStage } from 'mongoose';
 import { CallEnquiryModel } from '../call-enquiries/callEnquiry';
 import { EnquiryModel } from '../enquiries/enquiry.model';
 import { RegistrationModel, RegistrationStatus } from '../registrations/registration.model';
+import { HELP_NOW_SERVICE_CATEGORY, transitionRegistration } from '../registrations/registrations.service';
+import { HelpNowQuickBookingModel } from '../websites/help-now/quick-bookings/helpNowQuickBooking.model';
 import { ActorSnapshot } from '../../lib/actor';
-import { NotFoundError } from '../../lib/errors';
+import { ConflictError, NotFoundError } from '../../lib/errors';
+import { buildXlsx } from '../../lib/exportBuilder';
 import { CityCallsCustomerModel, ICityCallsCustomer } from './customerProfile.model';
 import {
   contactFromCallEnquiry, contactFromRegistration, contactFromWebsiteEnquiry, normalizePhone, recordCustomerContact,
@@ -104,7 +108,7 @@ const EMPTY_STATS: PhoneStats = { services: 0, completed: 0, open: 0, cancelled:
 
 const CUSTOMER_FIELDS = 'customerCode phone name email city state firstSeenAt lastSeenAt lastSource';
 
-function withStats(customer: Pick<ICityCallsCustomer, 'phone'> & Record<string, unknown>, stats?: PhoneStats) {
+function withStats<T extends Pick<ICityCallsCustomer, 'phone'>>(customer: T, stats?: PhoneStats) {
   const s = stats ?? EMPTY_STATS;
   return { ...customer, stats: s, kind: customerKind(s.services) };
 }
@@ -207,14 +211,27 @@ export async function searchCustomers(raw: string) {
 }
 
 // ── All Customers ──────────────────────────────────────────────────────────
-export interface ListCustomersParams {
+// A customer's status on All Customers is their latest Service Call's status
+// (Pending split into Pending / Part Pending). With no call yet they are a
+// New Enquiry — until closed from All Customers; a later enquiry opens it again.
+export const CUSTOMER_STATUSES = ['NEW', 'ACTIVE', 'PENDING', 'PART_PENDING', 'REOPENED', 'CLOSED', 'CANCELLED'] as const;
+export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number];
+// What a customer can be moved to from All Customers.
+export const CUSTOMER_STATUS_MOVES = ['ACTIVE', 'PENDING', 'PART_PENDING', 'REOPENED', 'CLOSED', 'CANCELLED'] as const;
+export type CustomerStatusMove = (typeof CUSTOMER_STATUS_MOVES)[number];
+
+export interface CustomerFilterParams {
   q?: string;
-  page: number;
-  limit: number;
-  sort: 'recent' | 'oldest' | 'name';
   from?: string;
   to?: string;
   dateField?: 'lastSeenAt' | 'firstSeenAt';
+}
+
+export interface ListCustomersParams extends CustomerFilterParams {
+  page: number;
+  limit: number;
+  sort: 'recent' | 'oldest' | 'name';
+  status?: CustomerStatus;
 }
 
 // "2026-10-01".."2026-10-15" → whole days in India time.
@@ -228,82 +245,262 @@ export function dateRangeFilter(from?: string, to?: string) {
 
 const SORTS = { recent: { lastSeenAt: -1 }, oldest: { firstSeenAt: 1 }, name: { name: 1 } } as const;
 
-export async function listCustomers({ q, page, limit, sort, from, to, dateField = 'lastSeenAt' }: ListCustomersParams) {
+// Live profiles matching the search text and date range.
+async function customerFilter({ q, from, to, dateField = 'lastSeenAt' }: CustomerFilterParams) {
   const range = dateRangeFilter(from, to);
   const base = { ...LIVE, ...(range ? { [dateField]: range } : {}) };
-  let filter: Record<string, unknown> = { ...base };
-  if (q && q.trim().length >= 1) {
-    const { rx, phoneRx } = parseSearch(q);
-    // A Service Call / Call Enquiry / website enquiry number finds its customer too.
-    const [regPhones, callPhones, webPhones] = await Promise.all([
-      RegistrationModel.distinct('phone', { registrationNo: rx }),
-      CallEnquiryModel.distinct('phone', { enquiryNo: rx }),
-      EnquiryModel.distinct('phone', { referenceNo: rx }),
-    ]);
-    const byNumber = [...new Set([...regPhones, ...callPhones, ...webPhones])].slice(0, 200);
-    filter = {
-      ...base,
-      $or: [
-        { customerCode: rx }, { name: rx }, { email: rx }, { city: rx },
-        ...(phoneRx ? [{ phone: phoneRx }, { altPhone: phoneRx }] : []),
-        ...(byNumber.length ? [{ phone: { $in: byNumber } }] : []),
-      ],
-    };
-  }
-  const [total, customers] = await Promise.all([
-    CityCallsCustomerModel.countDocuments(filter),
-    CityCallsCustomerModel.find(filter)
-      .sort({ ...SORTS[sort], _id: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .select(`${CUSTOMER_FIELDS} pincode createdAt`)
-      .lean(),
+  if (!q || q.trim().length < 1) return base;
+  const { rx, phoneRx } = parseSearch(q);
+  // A Service Call / Call Enquiry / website enquiry number finds its customer too.
+  const [regPhones, callPhones, webPhones] = await Promise.all([
+    RegistrationModel.distinct('phone', { registrationNo: rx }),
+    CallEnquiryModel.distinct('phone', { enquiryNo: rx }),
+    EnquiryModel.distinct('phone', { referenceNo: rx }),
   ]);
-  const stats = await statsForPhones(customers.map((c) => c.phone));
+  const byNumber = [...new Set([...regPhones, ...callPhones, ...webPhones])].slice(0, 200);
   return {
-    items: customers.map((c) => withStats(c, stats.get(c.phone))),
+    ...base,
+    $or: [
+      { customerCode: rx }, { name: rx }, { email: rx }, { city: rx },
+      ...(phoneRx ? [{ phone: phoneRx }, { altPhone: phoneRx }] : []),
+      ...(byNumber.length ? [{ phone: { $in: byNumber } }] : []),
+    ],
+  };
+}
+
+// Adds `status` (CUSTOMER_STATUSES) to each profile from their latest call.
+const STATUS_STAGES: PipelineStage[] = [
+  {
+    $lookup: {
+      from: RegistrationModel.collection.name,
+      let: { phone: '$phone' },
+      pipeline: [
+        { $match: { $expr: { $eq: ['$phone', '$$phone'] } } },
+        { $sort: { createdAt: -1, _id: -1 } },
+        { $limit: 1 },
+        { $project: { status: 1, partPending: 1 } },
+      ],
+      as: 'latestCall',
+    },
+  },
+  { $set: { latestCall: { $arrayElemAt: ['$latestCall', 0] } } },
+  {
+    $set: {
+      status: {
+        $cond: [
+          { $ifNull: ['$latestCall', false] },
+          {
+            $cond: [
+              { $and: [{ $eq: ['$latestCall.status', 'PENDING'] }, { $eq: ['$latestCall.partPending', true] }] },
+              'PART_PENDING',
+              '$latestCall.status',
+            ],
+          },
+          // No call yet: closed only when closed here after their latest enquiry.
+          { $cond: [{ $gte: ['$enquiryClosed.at', '$lastSeenAt'] }, 'CLOSED', 'NEW'] },
+        ],
+      },
+    },
+  },
+  { $unset: 'latestCall' },
+];
+
+const ROW_FIELDS = {
+  customerCode: 1, phone: 1, name: 1, email: 1, city: 1, state: 1, pincode: 1,
+  firstSeenAt: 1, lastSeenAt: 1, lastSource: 1, createdAt: 1, status: 1,
+};
+
+type CustomerRow = Pick<ICityCallsCustomer, 'customerCode' | 'phone' | 'name' | 'email' | 'city' | 'state' | 'pincode' | 'firstSeenAt' | 'lastSeenAt' | 'lastSource' | 'createdAt'> & {
+  _id: unknown;
+  status: CustomerStatus;
+};
+
+// Where the customer's latest call / enquiry came from, and who added it.
+export interface CustomerSource {
+  kind: 'WEBSITE' | 'ADD_NEW_CALL' | 'CALL_ENQUIRY';
+  label: string;
+  // e.g. "Quick Booking", "Just Dial", "Help Now booking".
+  detail?: string;
+  // Registration / enquiry number.
+  ref?: string;
+  // The admin who added it (calls / enquiries added in the panel).
+  by?: string;
+  at: Date;
+}
+
+export interface LatestCall {
+  _id: unknown;
+  registrationNo: string;
+  serviceName: string;
+  status: RegistrationStatus;
+  partPending?: boolean;
+}
+
+// Each phone's latest document in a collection, with only `fields`.
+function latestByPhone<T>(model: Model<any>, phones: string[], fields: Record<string, 1>) { // eslint-disable-line @typescript-eslint/no-explicit-any
+  return model.aggregate<{ _id: string; doc: T }>([
+    { $match: { phone: { $in: phones } } },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $project: { phone: 1, createdAt: 1, ...fields } },
+    { $group: { _id: '$phone', doc: { $first: '$$ROOT' } } },
+  ]);
+}
+
+type RegistrationDoc = LatestCall & { source: 'ADMIN' | 'WEBSITE'; serviceCategory?: string; createdBy?: { name: string }; createdAt: Date };
+type CallEnquiryDoc = { enquiryNo: string; source: string; createdBy?: { name: string }; createdAt: Date };
+type WebEnquiryDoc = { referenceNo: string; type: 'QUICK_BOOKING' | 'CONTACT'; createdAt: Date };
+type HelpNowBookingDoc = { referenceNo: string; createdAt: Date };
+
+async function activityForPhones(phones: string[]) {
+  const out = new Map<string, { latestCall: LatestCall | null; source: CustomerSource | null }>();
+  if (phones.length === 0) return out;
+  const [calls, callEnquiries, webEnquiries, helpNowBookings] = await Promise.all([
+    latestByPhone<RegistrationDoc>(RegistrationModel, phones, {
+      registrationNo: 1, serviceName: 1, serviceCategory: 1, status: 1, partPending: 1, source: 1, createdBy: 1,
+    }),
+    latestByPhone<CallEnquiryDoc>(CallEnquiryModel, phones, { enquiryNo: 1, source: 1, createdBy: 1 }),
+    latestByPhone<WebEnquiryDoc>(EnquiryModel, phones, { referenceNo: 1, type: 1 }),
+    latestByPhone<HelpNowBookingDoc>(HelpNowQuickBookingModel, phones, { referenceNo: 1 }),
+  ]);
+  const byPhone = <T>(rows: { _id: string; doc: T }[]) => new Map(rows.map((r) => [r._id, r.doc]));
+  const [callMap, enquiryMap, webMap, helpNowMap] = [byPhone(calls), byPhone(callEnquiries), byPhone(webEnquiries), byPhone(helpNowBookings)];
+
+  for (const phone of phones) {
+    const call = callMap.get(phone);
+    const options: CustomerSource[] = [];
+    if (call) {
+      options.push(call.source === 'WEBSITE'
+        ? { kind: 'WEBSITE', label: 'Website', detail: call.serviceCategory === HELP_NOW_SERVICE_CATEGORY ? 'Help Now booking' : 'Online booking', ref: call.registrationNo, at: call.createdAt }
+        : { kind: 'ADD_NEW_CALL', label: 'Add New Call', ref: call.registrationNo, by: call.createdBy?.name, at: call.createdAt });
+    }
+    const enquiry = enquiryMap.get(phone);
+    if (enquiry) options.push({ kind: 'CALL_ENQUIRY', label: 'Call Enquiry', detail: enquiry.source, ref: enquiry.enquiryNo, by: enquiry.createdBy?.name, at: enquiry.createdAt });
+    const web = webMap.get(phone);
+    if (web) options.push({ kind: 'WEBSITE', label: 'Website', detail: web.type === 'QUICK_BOOKING' ? 'Quick Booking' : 'Contact form', ref: web.referenceNo, at: web.createdAt });
+    const helpNow = helpNowMap.get(phone);
+    if (helpNow) options.push({ kind: 'WEBSITE', label: 'Website', detail: 'Help Now Quick Book', ref: helpNow.referenceNo, at: helpNow.createdAt });
+
+    const source = options.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())[0] ?? null;
+    out.set(phone, {
+      latestCall: call
+        ? { _id: call._id, registrationNo: call.registrationNo, serviceName: call.serviceName, status: call.status, partPending: !!call.partPending }
+        : null,
+      source,
+    });
+  }
+  return out;
+}
+
+export async function listCustomers({ page, limit, sort, status, ...filterParams }: ListCustomersParams) {
+  const filter = await customerFilter(filterParams);
+  const window: PipelineStage.FacetPipelineStage[] = [{ $sort: { ...SORTS[sort], _id: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit }];
+  // A status filter needs every match's status first; otherwise only this page's rows.
+  const pipeline: PipelineStage[] = status
+    ? [{ $match: filter }, ...STATUS_STAGES, { $match: { status } }, { $facet: { total: [{ $count: 'n' }], rows: [...window, { $project: ROW_FIELDS }] } }]
+    : [{ $match: filter }, { $facet: { total: [{ $count: 'n' }], rows: [...window, ...(STATUS_STAGES as PipelineStage.FacetPipelineStage[]), { $project: ROW_FIELDS }] } }];
+  const [result] = await CityCallsCustomerModel.aggregate<{ total: { n: number }[]; rows: CustomerRow[] }>(pipeline);
+  const total = result?.total[0]?.n ?? 0;
+  const customers = result?.rows ?? [];
+
+  const phones = customers.map((c) => c.phone);
+  const [stats, activity] = await Promise.all([statsForPhones(phones), activityForPhones(phones)]);
+  return {
+    items: customers.map((c) => ({
+      ...withStats(c, stats.get(c.phone)),
+      latestCall: activity.get(c.phone)?.latestCall ?? null,
+      source: activity.get(c.phone)?.source ?? null,
+    })),
     pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
   };
 }
 
-// Numbers for the cards above All Customers.
-export async function getCustomerSummary() {
-  const monthStart = startOfMonthInIndia(new Date());
-  const removedPhones = await CityCallsCustomerModel.distinct('phone', { deletedAt: { $ne: null } });
-  const [total, newThisMonth, byPhone] = await Promise.all([
-    CityCallsCustomerModel.countDocuments(LIVE),
-    CityCallsCustomerModel.countDocuments({ ...LIVE, firstSeenAt: { $gte: monthStart } }),
-    RegistrationModel.aggregate<{ _id: null; withService: number; repeat: number; loyal: number }>([
-      { $match: { status: { $ne: 'CANCELLED' }, ...(removedPhones.length ? { phone: { $nin: removedPhones } } : {}) } },
-      { $group: { _id: '$phone', count: { $sum: 1 } } },
-      {
-        $group: {
-          _id: null,
-          withService: { $sum: 1 },
-          repeat: { $sum: { $cond: [{ $gte: ['$count', 2] }, 1, 0] } },
-          loyal: { $sum: { $cond: [{ $gte: ['$count', 5] }, 1, 0] } },
-        },
-      },
-    ]),
+// Cards above All Customers: how many customers are in each status, for the
+// current search and dates.
+export async function getCustomerStatusCounts(params: CustomerFilterParams) {
+  const filter = await customerFilter(params);
+  const rows = await CityCallsCustomerModel.aggregate<{ _id: CustomerStatus; n: number }>([
+    { $match: filter },
+    ...STATUS_STAGES,
+    { $group: { _id: '$status', n: { $sum: 1 } } },
   ]);
-  const services = byPhone[0] ?? { withService: 0, repeat: 0, loyal: 0 };
-  return {
-    total,
-    newThisMonth,
-    withService: services.withService,
-    repeat: services.repeat,
-    loyal: services.loyal,
-    // Only enquired so far.
-    enquiryOnly: Math.max(0, total - services.withService),
-  };
+  const counts = Object.fromEntries(CUSTOMER_STATUSES.map((s) => [s, 0])) as Record<CustomerStatus, number>;
+  for (const row of rows) counts[row._id] = row.n;
+  return { total: rows.reduce((sum, row) => sum + row.n, 0), ...counts };
 }
 
-// First day of this month, midnight India time.
-function startOfMonthInIndia(now: Date) {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit' }).formatToParts(now);
-  const year = parts.find((p) => p.type === 'year')!.value;
-  const month = parts.find((p) => p.type === 'month')!.value;
-  return new Date(`${year}-${month}-01T00:00:00+05:30`);
+// All Customers → Status: moves the customer's latest call (the one the
+// list showed — registrationId — so a call that came in meanwhile isn't
+// changed by mistake). A New Enquiry with no call can only be closed: their
+// open Call Enquiries and website enquiries are closed with it.
+export async function setCustomerStatus(
+  key: string,
+  { status, note, registrationId }: { status: CustomerStatusMove; note: string; registrationId?: string },
+  actor: ActorSnapshot,
+) {
+  const customer = await findCustomer(key);
+  const latest = await RegistrationModel.findOne({ phone: customer.phone }).sort({ createdAt: -1, _id: -1 }).select('_id').lean();
+  if (!latest) {
+    if (registrationId) throw new ConflictError('This call is no longer on record — refresh the list and try again.');
+    if (status !== 'CLOSED') throw new ConflictError('No service call yet — a New Enquiry can only be closed. Add a call to move it further.');
+    const now = new Date();
+    const open = { phone: customer.phone, status: { $in: ['PENDING', 'CONTACTED'] } };
+    await Promise.all([
+      CityCallsCustomerModel.updateOne({ _id: customer._id }, { $set: { enquiryClosed: { at: now, by: actor, note } } }),
+      CallEnquiryModel.updateMany({ phone: customer.phone, status: 'OPEN' }, { $set: { status: 'CLOSED', updatedBy: actor } }),
+      EnquiryModel.updateMany(open, { $set: { status: 'RESOLVED', statusUpdatedBy: actor, statusUpdatedAt: now } }),
+      HelpNowQuickBookingModel.updateMany(open, { $set: { status: 'RESOLVED', statusUpdatedBy: actor, statusUpdatedAt: now } }),
+    ]);
+    return { status: 'CLOSED' as CustomerStatus, registration: null };
+  }
+  if (registrationId && String(latest._id) !== registrationId) {
+    throw new ConflictError('A newer call came in for this customer — refresh the list and try again.');
+  }
+  const partPending = status === 'PART_PENDING';
+  const registration = await transitionRegistration(String(latest._id), partPending ? 'PENDING' : status, note, actor, partPending);
+  return { status, registration: { _id: registration._id, registrationNo: registration.registrationNo, status: registration.status, partPending: !!registration.partPending } };
+}
+
+// ── Excel ──────────────────────────────────────────────────────────────────
+const EXPORT_LIMIT = 20_000;
+const STATUS_LABELS: Record<CustomerStatus, string> = {
+  NEW: 'New', ACTIVE: 'Active', PENDING: 'Pending', PART_PENDING: 'Part Pending', REOPENED: 'Reopened', CLOSED: 'Closed', CANCELLED: 'Cancelled',
+};
+const KIND_LABELS: Record<CustomerKind, string> = { NEW: 'New / Enquiry only', FIRST_TIME: 'First-time', REPEAT: 'Repeat', LOYAL: 'Loyal' };
+
+const indiaDateTime = (date?: Date | string) =>
+  date
+    ? new Intl.DateTimeFormat('en-IN', { timeZone: TIME_ZONE, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(date))
+    : '';
+
+// Every customer matching the list's filters (not just one page), as .xlsx.
+export async function exportCustomersXlsx(params: Omit<ListCustomersParams, 'page' | 'limit'>) {
+  const { items } = await listCustomers({ ...params, page: 1, limit: EXPORT_LIMIT });
+  const header = [
+    'S.No', 'CC ID', 'Name', 'Mobile', 'Email', 'City', 'Status', 'Latest Call', 'Source', 'Source Detail', 'Added By', 'Added On',
+    'Type', 'Services', 'Reopens', 'Call Enquiries', 'Web Enquiries', 'Last Activity', 'Customer Since',
+  ];
+  const rows = items.map((c, i) => [
+    String(i + 1),
+    c.customerCode,
+    c.name,
+    c.phone,
+    c.email ?? '',
+    c.city ?? '',
+    c.status === 'NEW' && !c.latestCall ? 'New Enquiry' : STATUS_LABELS[c.status],
+    c.latestCall ? `${c.latestCall.registrationNo} · ${c.latestCall.serviceName}` : '',
+    c.source?.label ?? '',
+    [c.source?.detail, c.source?.ref].filter(Boolean).join(' · '),
+    c.source?.by ?? (c.source?.kind === 'WEBSITE' ? 'Online' : ''),
+    indiaDateTime(c.source?.at),
+    KIND_LABELS[c.kind],
+    String(c.stats.services),
+    String(c.stats.reopens),
+    String(c.stats.enquiries),
+    String(c.stats.webEnquiries),
+    indiaDateTime(c.lastSeenAt),
+    indiaDateTime(c.firstSeenAt),
+  ]);
+  return buildXlsx(header, rows);
 }
 
 // "2026-09" for a date, in India time.

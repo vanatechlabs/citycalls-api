@@ -63,8 +63,8 @@ export async function updateRegistrationHandler(req: ScopedRequest, res: Respons
 export async function transitionRegistrationHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     const actor = await registrationsService.resolveActor(req.user?.sub);
-    const { status, note } = req.body as { status: RegistrationStatus; note: string };
-    const registration = await registrationsService.transitionRegistration(paramAsString(req.params.id), status, note, actor);
+    const { status, note, partPending } = req.body as { status: RegistrationStatus; note: string; partPending?: boolean };
+    const registration = await registrationsService.transitionRegistration(paramAsString(req.params.id), status, note, actor, partPending);
     sendSuccess(res, registration, `Call moved to ${status.toLowerCase()}`);
   } catch (error) {
     next(error);

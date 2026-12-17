@@ -16,6 +16,14 @@ describe('Location page validation', () => {
     expect(parsed.status).toBe('DRAFT');
     expect(parsed.features).toEqual([]);
     expect(parsed.metaTitle).toBe('');
+    expect(parsed.openGraphTags).toBe('');
+  });
+
+  it('keeps pasted OG / Twitter tags, up to 5000 characters', () => {
+    const tags = 'og:title: Fridge Repair in Noida\ntwitter:card: summary_large_image';
+    expect(createLocationPageSchema.parse({ ...valid, openGraphTags: tags }).openGraphTags).toBe(tags);
+    expect(updateLocationPageSchema.safeParse({ openGraphTags: tags }).success).toBe(true);
+    expect(createLocationPageSchema.safeParse({ ...valid, openGraphTags: 'x'.repeat(5001) }).success).toBe(false);
   });
 
   it('needs the service for a SERVICE page, but not for the home page', () => {

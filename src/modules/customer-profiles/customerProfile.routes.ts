@@ -9,8 +9,8 @@ import * as service from './customerProfile.service';
 
 // Customer Section (All Customers + customer profile) and the admin top
 // bar's customer search. Profiles are kept up to date by the Service Call /
-// Call Enquiry / website enquiry saves themselves; here they can only be
-// looked up, or removed from the list.
+// Call Enquiry / website enquiry saves themselves; here they are looked up,
+// exported, moved to another status (their latest call) or removed.
 const router = Router();
 const BASE = '/customer-profiles';
 
@@ -24,18 +24,40 @@ export const searchQuerySchema = z.object({
 });
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a YYYY-MM-DD date');
+const validRange = (v: { from?: string; to?: string }) => !v.from || !v.to || v.from <= v.to;
+const rangeError = { message: 'From date must be on or before the To date', path: ['to'] };
 
-export const listQuerySchema = z.object({
+// Search text and custom date range (India dates, both days included), on the
+// customer's last activity or the day they first called / enquired.
+const filterFields = {
   q: z.string().trim().max(100).optional(),
-  page: z.coerce.number().int().min(1).max(10_000).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-  sort: z.enum(['recent', 'oldest', 'name']).default('recent'),
-  // Custom date range (India dates, both days included), on the customer's
-  // last activity or the day they first called / enquired.
   from: day.optional(),
   to: day.optional(),
   dateField: z.enum(['lastSeenAt', 'firstSeenAt']).default('lastSeenAt'),
-}).refine((v) => !v.from || !v.to || v.from <= v.to, { message: 'From date must be on or before the To date', path: ['to'] });
+};
+
+export const statusCountsQuerySchema = z.object(filterFields).refine(validRange, rangeError);
+
+export const listQuerySchema = z.object({
+  ...filterFields,
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  sort: z.enum(['recent', 'oldest', 'name']).default('recent'),
+  status: z.enum(service.CUSTOMER_STATUSES).optional(),
+}).refine(validRange, rangeError);
+
+export const exportQuerySchema = z.object({
+  ...filterFields,
+  sort: z.enum(['recent', 'oldest', 'name']).default('recent'),
+  status: z.enum(service.CUSTOMER_STATUSES).optional(),
+}).refine(validRange, rangeError);
+
+export const customerStatusSchema = z.object({
+  status: z.enum(service.CUSTOMER_STATUS_MOVES),
+  note: z.string().trim().min(1, 'Please write a note').max(1000),
+  // The call the list showed as the customer's latest.
+  registrationId: z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid call').optional(),
+}).strict();
 
 const canView = [authMiddleware, requirePermission('customers', 'view')];
 
@@ -44,8 +66,20 @@ router.get(`${BASE}/search`, ...canView, validate(searchQuerySchema, 'query'), h
   sendSuccess(res, await service.searchCustomers(q), 'Customers found');
 }));
 
-router.get(`${BASE}/summary`, ...canView, handle(async (_req, res) => {
-  sendSuccess(res, await service.getCustomerSummary(), 'Customer summary fetched successfully');
+// Customers per status (the cards above All Customers), for the same filters as the list.
+router.get(`${BASE}/summary`, ...canView, validate(statusCountsQuerySchema, 'query'), handle(async (req, res) => {
+  const params = req.query as unknown as z.infer<typeof statusCountsQuerySchema>;
+  sendSuccess(res, await service.getCustomerStatusCounts(params), 'Customer summary fetched successfully');
+}));
+
+// Every customer matching the filters, as an Excel file.
+router.get(`${BASE}/export`, ...canView, validate(exportQuerySchema, 'query'), handle(async (req, res) => {
+  const params = req.query as unknown as z.infer<typeof exportQuerySchema>;
+  const file = await service.exportCustomersXlsx(params);
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="citycalls_customers_${day}.xlsx"`);
+  res.send(file);
 }));
 
 router.get(BASE, ...canView, validate(listQuerySchema, 'query'), handle(async (req, res) => {
@@ -57,6 +91,14 @@ router.get(BASE, ...canView, validate(listQuerySchema, 'query'), handle(async (r
 // :key = CityCalls ID (CC-000123) or mobile number.
 router.get(`${BASE}/:key`, ...canView, handle(async (req, res) => {
   sendSuccess(res, await service.getCustomerProfile(paramAsString(req.params.key)), 'Customer profile fetched successfully');
+}));
+
+// All Customers → Status: moves the customer's latest Service Call (same
+// permission as moving a call from the Service Call Section).
+router.patch(`${BASE}/:key/status`, authMiddleware, requirePermission('customers', 'edit'), validate(customerStatusSchema), handle(async (req, res) => {
+  const actor = await resolveActor(req.user?.sub);
+  const body = req.body as z.infer<typeof customerStatusSchema>;
+  sendSuccess(res, await service.setCustomerStatus(paramAsString(req.params.key), body, actor), 'Customer status updated');
 }));
 
 // Removes the profile from All Customers; their calls / enquiries stay.

@@ -46,6 +46,8 @@ export interface LocationPageContent {
   canonicalTag: string;
   ogTitle: string;
   ogImage: string;
+  // Pasted og:* / twitter:* tags, as <meta> tags or "og:title: ..." lines.
+  openGraphTags: string;
   schemaMarkup: string;
   status: LocationPageStatus;
 }
@@ -89,6 +91,7 @@ const locationPageSchema = new Schema<ILocationPage>(
     canonicalTag: { type: String, trim: true, maxlength: 500, default: '' },
     ogTitle: { type: String, trim: true, maxlength: 200, default: '' },
     ogImage: { type: String, trim: true, maxlength: 2048, default: '' },
+    openGraphTags: { type: String, maxlength: 5000, default: '' },
     schemaMarkup: { type: String, maxlength: 20_000, default: '' },
     status: { type: String, enum: LOCATION_PAGE_STATUSES, default: 'DRAFT' },
     createdBy: { type: actorSnapshotSchema },

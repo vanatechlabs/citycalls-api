@@ -77,6 +77,8 @@ export const updateRegistrationSchema = z.object(registrationFields).partial().e
 export const transitionRegistrationSchema = z.object({
   status: z.enum(['ACTIVE', 'PENDING', 'REOPENED', 'CLOSED', 'CANCELLED']),
   note: z.string().trim().min(1, 'Please write a note').max(1000),
+  // With PENDING: "Part Pending" (waiting for a spare part).
+  partPending: z.boolean().optional(),
 }).strict();
 
 // YYYY-MM-DD, read as an India (IST) calendar day by the service.

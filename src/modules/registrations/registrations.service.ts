@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import { env } from '../../config/env';
-import { InvalidTransitionError, NotFoundError } from '../../lib/errors';
+import { ConflictError, InvalidTransitionError, NotFoundError } from '../../lib/errors';
 import { isWhatsAppEnabled, sendWhatsApp } from '../../lib/whatsappAdapter';
 import { NavbarMenuModel } from '../websites/city-calls/navbar/navbarMenu.model';
 import { NavbarServiceModel } from '../websites/city-calls/navbar/navbarService.model';
@@ -420,24 +420,33 @@ export async function updateRegistration(id: string, data: Record<string, unknow
 }
 
 // Moves a call to another status with a note; only the moves in
-// REGISTRATION_TRANSITIONS are allowed.
+// REGISTRATION_TRANSITIONS are allowed. partPending (with PENDING) tags it
+// "Part Pending"; a Pending call can also switch between Pending and Part
+// Pending — it stays a Pending call, only the tag changes.
 export async function transitionRegistration(
   id: string,
   to: RegistrationStatus,
   note: string,
   actor: RegistrationActor,
+  partPending = false,
 ) {
   const registration = await RegistrationModel.findById(id);
   if (!registration) throw new NotFoundError('Registration not found');
 
   const from = registration.status;
-  const allowed = REGISTRATION_TRANSITIONS[from] ?? [];
-  if (!allowed.includes(to)) throw new InvalidTransitionError(from, allowed);
+  const part = to === 'PENDING' && partPending;
+  if (from === 'PENDING' && to === 'PENDING') {
+    if (!!registration.partPending === part) throw new ConflictError(`The call is already ${part ? 'Part Pending' : 'Pending'}`);
+  } else {
+    const allowed = REGISTRATION_TRANSITIONS[from] ?? [];
+    if (!allowed.includes(to)) throw new InvalidTransitionError(from, allowed);
+  }
 
   const now = new Date();
   registration.lastNote = { note, by: actor, at: now };
   registration.status = to;
-  registration.statusHistory.push({ from, to, note, by: actor, at: now });
+  registration.partPending = part || undefined;
+  registration.statusHistory.push({ from, to, ...(part && { partPending: true }), note, by: actor, at: now });
   registration.updatedBy = actor;
   return registration.save();
 }

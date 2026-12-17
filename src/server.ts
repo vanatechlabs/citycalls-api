@@ -12,7 +12,7 @@ import { startHappyCallSchedulerInterval } from './jobs/happyCallScheduler';
 import { startCampaignSchedulerInterval } from './jobs/campaignScheduler';
 import { env } from './config/env';
 import { upgradeRegistrationLifecycle } from './modules/registrations/registrationLifecycle.migration';
-import { renameMenuAccessKeys } from './modules/users/menuAccessRename.migration';
+import { grantFormerlyAlwaysShownMenus, renameMenuAccessKeys } from './modules/users/menuAccessRename.migration';
 import { mergeSofaCleaningIntoHomeCleaning } from './modules/websites/city-calls/navbar/sofaCleaningMerge.migration';
 import { backfillCustomerProfiles } from './modules/customer-profiles/customerProfile.backfill';
 import { cancelDuplicateActiveInvoices } from './modules/finance/duplicateInvoices.repair';
@@ -26,6 +26,7 @@ async function main(): Promise<void> {
   await ensureAppIndexes();
   await upgradeRegistrationLifecycle();
   await renameMenuAccessKeys();
+  await grantFormerlyAlwaysShownMenus();
   await mergeSofaCleaningIntoHomeCleaning();
   await ensureBootstrapAdmin();
   const permissionCount = await loadPermissionCache();

@@ -1,6 +1,10 @@
 import { Schema, model, Document, Types } from 'mongoose';
 import { Role, USER_STATUSES, UserStatus } from './users.types';
 
+// 2: Dashboard and Notifications became Menu Access menus (before, every
+// user saw them). Lists saved earlier get both once — menuAccessRename.migration.ts.
+export const MENU_ACCESS_VERSION = 2;
+
 export interface IUser extends Document {
   name: string;
   // Optional sign-in name (e.g. "vansh"), as an alternative to email/mobile.
@@ -23,6 +27,8 @@ export interface IUser extends Document {
   // Admin Section → Menu Access). Unset = every menu their role allows.
   // Only hides menus — page access is still enforced by role permissions.
   menuAccess?: string[];
+  // MENU_ACCESS_VERSION the list was saved under (see menuAccessRename.migration.ts).
+  menuAccessVersion?: number;
   // Push tokens for users with no Employee/Customer record of their own —
   // vendor staff (VENDOR_OWNER/MANAGER/TECHNICIAN) on the vendor mobile app.
   fcmTokens?: string[];
@@ -59,6 +65,7 @@ const userSchema = new Schema<IUser>(
     lastLoginAt: { type: Date },
     // default undefined: not stored until Menu Access is first saved.
     menuAccess: { type: [String], default: undefined },
+    menuAccessVersion: { type: Number },
     fcmTokens: { type: [String], default: undefined },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },

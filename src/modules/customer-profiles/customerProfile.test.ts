@@ -1,4 +1,5 @@
-import { listQuerySchema, searchQuerySchema } from './customerProfile.routes';
+import { transitionRegistrationSchema } from '../registrations/registrations.validation';
+import { customerStatusSchema, exportQuerySchema, listQuerySchema, searchQuerySchema, statusCountsQuerySchema } from './customerProfile.routes';
 import { customerKind, dateRangeFilter, monthKey, parseSearch } from './customerProfile.service';
 import { formatCustomerCode, normalizePhone } from './customerProfile.sync';
 
@@ -66,5 +67,25 @@ describe('Customer profiles', () => {
       $gte: new Date('2026-09-30T18:30:00.000Z'),
       $lte: new Date('2026-10-01T18:29:59.999Z'),
     });
+  });
+
+  it('filters the list and the cards by customer status', () => {
+    expect(listQuerySchema.parse({ status: 'PART_PENDING' })).toMatchObject({ status: 'PART_PENDING' });
+    expect(listQuerySchema.safeParse({ status: 'OPEN' }).success).toBe(false);
+    expect(statusCountsQuerySchema.parse({ q: 'Rahul' })).toEqual({ q: 'Rahul', dateField: 'lastSeenAt' });
+    expect(exportQuerySchema.parse({ status: 'CLOSED' })).toMatchObject({ status: 'CLOSED', sort: 'recent' });
+  });
+
+  it('moves a customer with a note, never back to New', () => {
+    expect(customerStatusSchema.parse({ status: 'PART_PENDING', note: ' Compressor on order ' })).toEqual({ status: 'PART_PENDING', note: 'Compressor on order' });
+    expect(customerStatusSchema.safeParse({ status: 'CLOSED', note: '  ' }).success).toBe(false);
+    expect(customerStatusSchema.safeParse({ status: 'NEW', note: 'x' }).success).toBe(false);
+    expect(customerStatusSchema.safeParse({ status: 'CLOSED', note: 'x', registrationId: 'abc' }).success).toBe(false);
+    expect(customerStatusSchema.safeParse({ status: 'CLOSED', note: 'x', registrationId: '64b7f0c2a1b2c3d4e5f60718' }).success).toBe(true);
+  });
+
+  it('a Pending call can be tagged Part Pending', () => {
+    expect(transitionRegistrationSchema.parse({ status: 'PENDING', note: 'Part ordered', partPending: true })).toMatchObject({ partPending: true });
+    expect(transitionRegistrationSchema.safeParse({ status: 'PENDING', note: 'x', partPending: 'yes' }).success).toBe(false);
   });
 });

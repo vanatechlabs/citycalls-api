@@ -10,6 +10,10 @@ function required(name: string, fallback?: string): string {
   return value;
 }
 
+// Header image of the WhatsApp templates (the website's public/template.jpeg,
+// CityCalls logo on black — JPG because WhatsApp doesn't take WebP).
+const WHATSAPP_TEMPLATE_IMAGE = 'https://citycalls.in/template.jpeg';
+
 export const env = {
   nodeEnv: required('NODE_ENV', 'development'),
   port: parseInt(required('PORT', '4000'), 10),
@@ -44,14 +48,13 @@ export const env = {
     independenceDayCampaign: process.env.AISENSY_INDEPENDENCE_DAY_CAMPAIGN,
     // Website Quick Book → "booking received" WhatsApp to the customer.
     quickBookingCampaign: process.env.AISENSY_QUICK_BOOKING_CAMPAIGN || 'CityCalls Booking Received',
-    // Template header image (JPG/PNG — WhatsApp doesn't take WebP).
-    quickBookingMediaUrl: process.env.AISENSY_QUICK_BOOKING_MEDIA_URL || 'https://citycalls.in/og-image.jpg',
+    quickBookingMediaUrl: process.env.AISENSY_QUICK_BOOKING_MEDIA_URL || WHATSAPP_TEMPLATE_IMAGE,
     // Contact page "Send a Message" → "enquiry received" WhatsApp.
     contactEnquiryCampaign: process.env.AISENSY_CONTACT_ENQUIRY_CAMPAIGN || 'CItyCalls Contact Enquire',
-    contactEnquiryMediaUrl: process.env.AISENSY_CONTACT_ENQUIRY_MEDIA_URL || 'https://citycalls.in/og-image.jpg',
+    contactEnquiryMediaUrl: process.env.AISENSY_CONTACT_ENQUIRY_MEDIA_URL || WHATSAPP_TEMPLATE_IMAGE,
     // Service page booking form → "service request received" WhatsApp.
     serviceBookingCampaign: process.env.AISENSY_SERVICE_BOOKING_CAMPAIGN || 'CityCalls Services Received',
-    serviceBookingMediaUrl: process.env.AISENSY_SERVICE_BOOKING_MEDIA_URL || 'https://citycalls.in/og-image.jpg',
+    serviceBookingMediaUrl: process.env.AISENSY_SERVICE_BOOKING_MEDIA_URL || WHATSAPP_TEMPLATE_IMAGE,
   },
   ai: {
     enabled: process.env.AI_ENABLED === 'true',

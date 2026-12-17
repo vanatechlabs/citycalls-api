@@ -43,6 +43,7 @@ const fields = {
   canonicalTag: z.string().trim().max(500).refine((v) => v === '' || /^https?:\/\//i.test(v), 'Canonical must be a full URL (https://…)'),
   ogTitle: text(200),
   ogImage: imagePathSchema,
+  openGraphTags: z.string().max(5000),
   schemaMarkup: schemaMarkupSchema,
   status: z.enum(LOCATION_PAGE_STATUSES),
 };
@@ -63,6 +64,7 @@ export const createLocationPageSchema = z
     canonicalTag: fields.canonicalTag.default(''),
     ogTitle: fields.ogTitle.default(''),
     ogImage: fields.ogImage.default(''),
+    openGraphTags: fields.openGraphTags.default(''),
     schemaMarkup: fields.schemaMarkup.default(''),
     status: fields.status.default('DRAFT'),
   })
