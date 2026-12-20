@@ -29,6 +29,7 @@ jest.mock('../../src/lib/numbering', () => { let n = 0; return { getNextNumber: 
 jest.mock('../../src/lib/razorpayAdapter', () => ({
   createRazorpayOrder: jest.fn(async () => ({ id: `order_T${Math.random().toString(36).slice(2, 10)}`, amount: 0, currency: 'INR', status: 'created' })),
   razorpayGet: jest.fn(),
+  razorpayCapture: jest.fn(async () => true),
   razorpayKeyId: () => 'rzp_test_key',
   verifyRazorpaySignature: jest.fn(() => true),
   isRazorpayEnabled: () => true,
@@ -184,6 +185,30 @@ describe('Storefront themes and online booking payment', () => {
       expect(retried.body.data).toMatchObject({ status: 'BOOKED' });
       expect(await ServiceRequestModel.findOne()).toMatchObject({ paymentMode: 'ONLINE', prepayment: { paymentId: 'pay_Test3' } });
       await request(app).post(`/api/v1/service-requests/checkout/${orderId}/retry`).set('Authorization', auth).send({}).expect(409);
+    });
+    it('captures a payment left on hold and returns the job number on later checks', async () => {
+      const { orderId } = await createBookingCheckout(booking(), customerActor) as { orderId: string };
+      let captured = false;
+      (razorpay.razorpayCapture as jest.Mock).mockImplementationOnce(async () => { captured = true; return true; });
+      (razorpay.razorpayGet as jest.Mock).mockImplementation(async () => ({ order_id: orderId, amount: 119900, currency: 'INR', status: captured ? 'captured' : 'authorized', captured }));
+      const result = await finalizeBookingCheckout(orderId, 'pay_Hold1');
+      expect(razorpay.razorpayCapture).toHaveBeenCalledWith('pay_Hold1', 119900);
+      expect(result).toMatchObject({ status: 'BOOKED' });
+      const app = createApp();
+      const status = await request(app).get(`/api/v1/service-requests/checkout/${orderId}`).set('Authorization', 'Bearer ' + signAccessToken(customerActor)).expect(200);
+      expect(status.body.data).toMatchObject({ status: 'BOOKED', number: (result as { number: string }).number });
+    });
+    it('never reports an extra payment for an already booked visit as a normal booking', async () => {
+      // Booked to pay after service, then an old online order for the same attempt gets paid.
+      const { orderId } = await createBookingCheckout(booking(), customerActor) as { orderId: string };
+      const job = await createServiceRequest(booking(), customerActor);
+      expect(job.paymentMode).toBe('AFTER_SERVICE');
+      paid(orderId, 119900);
+      expect(await finalizeBookingCheckout(orderId, 'pay_Extra1')).toMatchObject({ status: 'REVIEW' });
+      const checkout = (await BookingCheckoutModel.findOne({ orderId }))!;
+      expect(checkout.status).toBe('REVIEW');
+      expect(checkout.lastError).toContain(`booking ${job.number} is set to pay after service`);
+      expect(await ServiceRequestModel.countDocuments()).toBe(1);
     });
     it('lets the office close a paid booking it handled by hand', async () => {
       const { orderId } = await createBookingCheckout(booking(), customerActor) as { orderId: string };

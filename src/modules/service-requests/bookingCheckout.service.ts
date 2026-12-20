@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { createRazorpayOrder, razorpayGet, razorpayKeyId, verifyRazorpaySignature } from '../../lib/razorpayAdapter';
+import { createRazorpayOrder, razorpayCapture, razorpayGet, razorpayKeyId, verifyRazorpaySignature } from '../../lib/razorpayAdapter';
 import { AppError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../lib/errors';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { isCustomerRole } from '../../lib/ownCustomerScope';
@@ -76,8 +76,15 @@ export async function finalizeBookingCheckout(orderId: string, paymentId: string
   if (checkout.status === 'REVIEW' || checkout.status === 'RESOLVED') return { status: 'REVIEW' as const, message: REVIEW_MESSAGE };
 
   if (checkout.status === 'PENDING') {
-    const payment = await razorpayGet(`payments/${encodeURIComponent(paymentId)}`);
+    const paymentPath = `payments/${encodeURIComponent(paymentId)}`;
+    let payment = await razorpayGet(paymentPath);
     if (payment.order_id !== orderId || payment.amount !== checkout.amountPaise || payment.currency !== 'INR') throw new ConflictError('Payment does not match this booking', 'PAYMENT_MISMATCH');
+    // Automatic capture may be off on the Razorpay account: capture it here
+    // (amount already checked) instead of leaving the money on hold.
+    if (payment.status === 'authorized') {
+      await razorpayCapture(paymentId, checkout.amountPaise);
+      payment = await razorpayGet(paymentPath);
+    }
     if (payment.status !== 'captured' || payment.captured !== true) return { status: 'PENDING' as const };
     await BookingCheckoutModel.updateOne({ _id: checkout._id, status: 'PENDING' }, { $set: { status: 'PAID', paymentId, paidAt: new Date() } });
   }
@@ -93,6 +100,14 @@ export async function finalizeBookingCheckout(orderId: string, paymentId: string
         prepayment: { provider: 'RAZORPAY', orderId, paymentId: paid.paymentId, amount: paid.amountPaise / 100, paidAt: paid.paidAt ?? new Date() },
       },
     );
+    // The attempt already had a job (booked to pay after service, or paid by
+    // another order): this money is extra. Keep it for the office to refund
+    // or apply — never report it as a normal booking.
+    if (sr.prepayment?.paymentId !== paid.paymentId) {
+      const how = sr.prepayment ? `already paid by ${sr.prepayment.paymentId}` : 'set to pay after service';
+      await BookingCheckoutModel.updateOne({ _id: paid._id, status: 'PAID' }, { $set: { status: 'REVIEW', serviceRequestId: sr._id, lastError: `Extra payment: booking ${sr.number} is ${how}. Refund this payment or apply it to that job.` } });
+      return { status: 'REVIEW' as const, message: REVIEW_MESSAGE };
+    }
     await BookingCheckoutModel.updateOne({ _id: paid._id }, { $set: { status: 'BOOKED', serviceRequestId: sr._id }, $unset: { lastError: 1 } });
     return { status: 'BOOKED' as const, serviceRequestId: sr.id, number: sr.number };
   } catch (error) {
@@ -112,7 +127,8 @@ export async function getBookingCheckout(orderId: string, actor: AccessTokenPayl
     const captured = ((data.items ?? []) as { id: string; status: string }[]).find((payment) => payment.status === 'captured');
     if (captured) return finalizeBookingCheckout(orderId, captured.id);
   }
-  if (checkout.status === 'PAID') return finalizeBookingCheckout(orderId, '');
+  // BOOKED goes through finalize too so the app gets the job number.
+  if (checkout.status === 'PAID' || checkout.status === 'BOOKED') return finalizeBookingCheckout(orderId, '');
   const inReview = checkout.status === 'REVIEW' || checkout.status === 'RESOLVED';
   return { status: inReview ? 'REVIEW' : checkout.status, serviceRequestId: checkout.serviceRequestId?.toString(), ...(inReview ? { message: REVIEW_MESSAGE } : {}) };
 }

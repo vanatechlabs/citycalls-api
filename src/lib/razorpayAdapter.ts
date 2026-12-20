@@ -64,6 +64,24 @@ export async function razorpayGet(path: string): Promise<Record<string, unknown>
   return response.json() as Promise<Record<string, unknown>>;
 }
 
+// Captures an authorized payment for exactly the order amount, for accounts
+// where Razorpay's automatic capture is off. False when Razorpay refuses (for
+// example it was captured a moment ago); the caller re-reads the payment.
+export async function razorpayCapture(paymentId: string, amountPaise: number): Promise<boolean> {
+  const auth = Buffer.from(`${env.razorpay.keyId}:${env.razorpay.keySecret}`).toString('base64');
+  try {
+    const response = await fetch(`${API_BASE}/payments/${encodeURIComponent(paymentId)}/capture`, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: amountPaise, currency: 'INR' }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 // Checkout's success handler returns razorpay_signature = HMAC-SHA256 of
 // "<order_id>|<payment_id>" keyed with the secret.
 export function verifyRazorpaySignature(orderId: string, paymentId: string, signature: string) {
