@@ -53,6 +53,7 @@ const CATEGORY_RULES: Record<FileCategory, CategoryRule> = {
   APP_HOME_BANNER_IMAGE: { allowedMimeTypes: IMAGE_TYPES, maxSizeBytes: 10 * 1024 * 1024 },
   APP_SALON_BANNER_IMAGE: { allowedMimeTypes: IMAGE_TYPES, maxSizeBytes: 10 * 1024 * 1024 },
   APP_HELPNOW_BANNER_IMAGE: { allowedMimeTypes: IMAGE_TYPES, maxSizeBytes: 10 * 1024 * 1024 },
+  APP_STOREFRONT_IMAGE: { allowedMimeTypes: IMAGE_TYPES, maxSizeBytes: 10 * 1024 * 1024 },
 };
 
 export function assertFileAllowed(category: FileCategory, mimeType: string, sizeBytes: number): void {

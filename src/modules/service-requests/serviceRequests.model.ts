@@ -91,6 +91,19 @@ export interface IServiceRequest extends Document {
   number: string;
   customerId: Types.ObjectId;
   customerProductId?: Types.ObjectId;
+  /** Every appliance booked in this visit (customerProductId is the first). */
+  customerProductIds?: Types.ObjectId[];
+  paymentMode?: 'ONLINE' | 'AFTER_SERVICE';
+  /** Money the customer paid online while booking; applied to the invoice when it is issued. */
+  prepayment?: {
+    provider: 'RAZORPAY';
+    orderId: string;
+    paymentId: string;
+    amount: number;
+    paidAt: Date;
+    invoiceId?: Types.ObjectId;
+    appliedAt?: Date;
+  };
   addressSnapshot: IAddressSnapshot;
   serviceId: Types.ObjectId;
   branchId?: Types.ObjectId;
@@ -163,6 +176,19 @@ const serviceRequestSchema = new Schema<IServiceRequest>(
     number: { type: String, required: true, unique: true },
     customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: true },
     customerProductId: { type: Schema.Types.ObjectId, ref: 'CustomerProduct' },
+    customerProductIds: { type: [{ type: Schema.Types.ObjectId, ref: 'CustomerProduct' }], default: undefined },
+    paymentMode: { type: String, enum: ['ONLINE', 'AFTER_SERVICE'] },
+    prepayment: {
+      type: new Schema({
+        provider: { type: String, enum: ['RAZORPAY'], required: true },
+        orderId: { type: String, required: true },
+        paymentId: { type: String, required: true },
+        amount: { type: Number, required: true },
+        paidAt: { type: Date, required: true },
+        invoiceId: { type: Schema.Types.ObjectId, ref: 'Invoice' },
+        appliedAt: Date,
+      }, { _id: false }),
+    },
     addressSnapshot: {
       line1: { type: String, required: true },
       line2: String,

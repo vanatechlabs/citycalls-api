@@ -1,4 +1,4 @@
-import { effectivePricing, quoteService } from './servicePricing';
+import { assertServicePriced, effectivePricing } from './servicePricing';
 import { ServiceModel } from './catalog.model';
 import { BranchModel } from '../organization/organization.model';
 import { MasterModel } from '../config/master.model';
@@ -80,7 +80,7 @@ export async function getServiceDiagnostics(id: string) {
 
 export async function createService(data: Record<string, unknown>) {
   const service = new ServiceModel(data);
-  if (service.active) await quoteService(service);
+  if (service.active) await assertServicePriced(service);
   return service.save();
 }
 
@@ -88,7 +88,7 @@ export async function updateService(id: string, data: Record<string, unknown>) {
   const service = await ServiceModel.findById(id);
   if (!service) throw new NotFoundError('Service not found');
   service.set(data);
-  if (service.active) await quoteService(service);
+  if (service.active) await assertServicePriced(service);
   return service.save();
 }
 

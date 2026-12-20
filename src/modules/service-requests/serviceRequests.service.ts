@@ -2,7 +2,8 @@ import { InvoiceModel } from '../finance/invoices.model';
 import { EstimateModel } from '../finance/estimates.model';
 import mongoose, { ClientSession } from 'mongoose';
 import { indiaDay } from '../../lib/indiaDate';
-import { quoteService } from '../catalog/servicePricing';
+import { BookingPrice, quoteService } from '../catalog/servicePricing';
+import { getCheckoutSettings } from '../customer-app/storefront/storefront.service';
 import { ServiceVisitModel } from '../field-execution/serviceVisits.model';
 import { Types } from 'mongoose';
 import { ServiceRequestModel, ServiceRequestStatus, AssigneeType, IServiceRequest } from './serviceRequests.model';
@@ -302,39 +303,78 @@ type BookingPriceInput = {
   addressSnapshot: { pinCode: string; state?: string };
   hours?: number;
   helpers?: number;
+  quantity?: number;
+  optionKey?: string;
+  customerProductIds?: string[];
 };
+
+/** Appliances booked in one visit: one unit of the service charge each. */
+function bookingQuantity(data: BookingPriceInput) {
+  return data.customerProductIds?.length || data.quantity || 1;
+}
 
 export async function quoteBooking(serviceId: string, data: BookingPriceInput, requireCoverage: boolean) {
   const service = await ServiceModel.findById(serviceId);
   if (!service?.active) throw new NotFoundError('Active service not found');
   const branch = await resolveBranch(service, data.addressSnapshot.pinCode);
   if (!branch && requireCoverage) throw new ConflictError('Address is outside service coverage', 'NOT_SERVICEABLE');
-  const bookingPrice = await quoteService(service, data, {
+  const bookingPrice = await quoteService(service, { hours: data.hours, helpers: data.helpers, optionKey: data.optionKey, quantity: bookingQuantity(data) }, {
     branchState: branch?.registeredAddress?.state ?? '',
     customerState: data.addressSnapshot.state ?? '',
   });
   return { service, branch, bookingPrice };
 }
 
-export async function createServiceRequest(data: Record<string, unknown> & { addressSnapshot: { pinCode: string } }, actor: AccessTokenPayload) {
-  const attempt = data.source === 'CUSTOMER_APP' && typeof data.bookingAttemptId === 'string'
-    ? { customerId: data.customerId, bookingAttemptId: data.bookingAttemptId }
+export type BookingInput = Record<string, unknown> & { addressSnapshot: { pinCode: string; state?: string } };
+
+/**
+ * Everything a booking must pass before money or a job is created: live
+ * price, coverage, the customer's own matching appliances and a complete
+ * schedule. Shared by pay-after-service bookings and online checkout.
+ */
+export async function prepareBooking(data: BookingInput, lockedPrice?: BookingPrice) {
+  const productIds = [...new Set(((data.customerProductIds as string[] | undefined)?.length ? data.customerProductIds as string[] : data.customerProductId ? [String(data.customerProductId)] : []))];
+  const input = { ...data, customerProductIds: productIds.length ? productIds : undefined, customerProductId: productIds[0] } as BookingInput & BookingPriceInput;
+  const quoted = await quoteBooking(input.serviceId as string, input, input.source === 'CUSTOMER_APP');
+  const bookingPrice = lockedPrice ?? quoted.bookingPrice;
+  if (!lockedPrice && input.expectedTotal !== undefined && input.expectedTotal !== bookingPrice.total) throw new ConflictError('Service price changed. Please review the latest price.', 'PRICE_CHANGED');
+  if (productIds.length) {
+    const products = await CustomerProductModel.find({ _id: { $in: productIds }, customerId: input.customerId });
+    if (products.length !== productIds.length) throw new NotFoundError('Customer appliance not found');
+    const allowed = quoted.service.applicableProductTypeIds;
+    if (allowed.length && products.some(product => !allowed.some(id => id.equals(product.productTypeId)))) throw new ConflictError('Appliance does not match this service', 'PRODUCT_MISMATCH');
+  }
+  if (Boolean(input.scheduledDate) !== Boolean(input.scheduledSlot)) throw new ConflictError('Choose both date and time slot', 'SCHEDULE_REQUIRED');
+  return { ...quoted, bookingPrice, data: input };
+}
+
+export interface CreateBookingOptions {
+  /** Online checkout: the price the customer already paid. */
+  lockedPrice?: BookingPrice;
+  prepayment?: NonNullable<IServiceRequest['prepayment']>;
+}
+
+export async function createServiceRequest(rawData: BookingInput, actor: AccessTokenPayload, options: CreateBookingOptions = {}) {
+  const attempt = rawData.source === 'CUSTOMER_APP' && typeof rawData.bookingAttemptId === 'string'
+    ? { customerId: rawData.customerId, bookingAttemptId: rawData.bookingAttemptId }
     : null;
   if (attempt) {
     const existing = await ServiceRequestModel.findOne(attempt);
     if (existing) return existing;
   }
-  const { service, branch, bookingPrice } = await quoteBooking(
-    data.serviceId as string, data, data.source === 'CUSTOMER_APP',
-  );
-  if (data.expectedTotal !== undefined && data.expectedTotal !== bookingPrice.total) throw new ConflictError('Service price changed. Please review the latest price.', 'PRICE_CHANGED');
-  if (data.customerProductId) {
-    const product = await CustomerProductModel.findOne({ _id: data.customerProductId, customerId: data.customerId });
-    if (!product) throw new NotFoundError('Customer appliance not found');
-    if (service.applicableProductTypeIds.length && !service.applicableProductTypeIds.some(id => id.equals(product.productTypeId))) throw new ConflictError('Appliance does not match this service', 'PRODUCT_MISMATCH');
+  const { service, branch, bookingPrice, data } = await prepareBooking(rawData, options.lockedPrice);
+  if (data.source === 'CUSTOMER_APP') {
+    if (options.prepayment) {
+      data.paymentMode = 'ONLINE';
+      data.prepayment = options.prepayment;
+    } else {
+      if (bookingPrice.prepayable && !(await getCheckoutSettings()).payAfterService) throw new ConflictError('Please pay online to confirm this booking', 'PAYMENT_REQUIRED');
+      data.paymentMode = 'AFTER_SERVICE';
+      delete data.prepayment;
+    }
+  } else {
+    delete data.prepayment;
   }
-
-  if (Boolean(data.scheduledDate) !== Boolean(data.scheduledSlot)) throw new ConflictError('Choose both date and time slot', 'SCHEDULE_REQUIRED');
 
   const number = await getNextNumber('SERVICE_REQUEST', branch?._id.toString());
   const dueAt = branch

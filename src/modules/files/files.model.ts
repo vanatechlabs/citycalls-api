@@ -62,6 +62,8 @@ export const FILE_CATEGORIES = [
   'APP_SALON_BANNER_IMAGE',
   // Background image for a customer mobile app HelpNow-tab banner.
   'APP_HELPNOW_BANNER_IMAGE',
+  // Any picture on the customer app storefront (section tiles, spotlights, themes).
+  'APP_STOREFRONT_IMAGE',
 ] as const;
 export type FileCategory = (typeof FILE_CATEGORIES)[number];
 

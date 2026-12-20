@@ -10,6 +10,18 @@ interface IPricing {
   visitingCharge: number;
   inspectionCharge: number;
   emergencyCharge: number;
+  // Strike-through "was" price shown next to the selling price.
+  mrp?: number;
+  // Admin-set variants with their own fixed price, e.g. pest control by flat
+  // size (1 BHK / 2 BHK / 3 BHK). When present the customer must pick one.
+  options?: IPriceOption[];
+}
+
+export interface IPriceOption {
+  key: string;
+  label: string;
+  price: number;
+  mrp?: number;
 }
 
 interface IRequiredImages {
@@ -67,6 +79,11 @@ const serviceSchema = new Schema<IService>(
       visitingCharge: { type: Number, default: 0 },
       inspectionCharge: { type: Number, default: 0 },
       emergencyCharge: { type: Number, default: 0 },
+      mrp: { type: Number, min: 0 },
+      options: {
+        type: [{ _id: false, key: { type: String, required: true }, label: { type: String, required: true }, price: { type: Number, required: true, min: 0 }, mrp: { type: Number, min: 0 } }],
+        default: undefined,
+      },
     },
     taxRateId: { type: Schema.Types.ObjectId, ref: 'Master' },
     warrantyPeriodDays: { type: Number, default: 0 },

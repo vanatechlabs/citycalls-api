@@ -14,16 +14,27 @@ const addressSnapshotSchema = z.object({
   geo: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
 });
 
-export const bookingQuoteSchema = z.object({
-  serviceId: z.string().regex(/^[a-f0-9]{24}$/i),
-  addressSnapshot: addressSnapshotSchema,
+const objectId = z.string().regex(/^[a-f0-9]{24}$/i);
+// What the customer chose on the booking screens. Prices always come from the
+// server; these only say which admin-set price applies and how many units.
+const bookingChoiceShape = {
   hours: z.number().int().min(1).max(16).optional(),
   helpers: z.number().int().min(1).max(4).optional(),
+  quantity: z.number().int().min(1).max(10).optional(),
+  optionKey: z.string().trim().min(1).max(40).optional(),
+};
+
+export const bookingQuoteSchema = z.object({
+  serviceId: objectId,
+  addressSnapshot: addressSnapshotSchema,
+  ...bookingChoiceShape,
 });
 
 export const createServiceRequestSchema = z.object({
-  hours: z.number().int().min(1).max(16).optional(),
-  helpers: z.number().int().min(1).max(4).optional(),
+  ...bookingChoiceShape,
+  // Several appliances of the same kind can be booked in one visit.
+  customerProductIds: z.array(objectId).max(10).optional(),
+  paymentMode: z.enum(['ONLINE', 'AFTER_SERVICE']).optional(),
   bookingAttemptId: z.string().uuid().optional(),
   expectedTotal: z.number().nonnegative().optional(),
   customerId: z.string(),
@@ -39,6 +50,16 @@ export const createServiceRequestSchema = z.object({
   relatedLeadId: z.string().optional(),
   scheduledDate: z.coerce.date().optional(),
   scheduledSlot: z.string().optional(),
+}).refine((data) => !data.customerProductIds?.length || new Set(data.customerProductIds).size === data.customerProductIds.length, {
+  message: 'Each appliance can be added once',
+  path: ['customerProductIds'],
+});
+
+export const bookingCheckoutSchema = createServiceRequestSchema;
+export const bookingCheckoutConfirmSchema = z.object({
+  orderId: z.string().regex(/^order_[A-Za-z0-9]+$/),
+  paymentId: z.string().regex(/^pay_[A-Za-z0-9]+$/),
+  signature: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
 export const changeStatusSchema = z.object({

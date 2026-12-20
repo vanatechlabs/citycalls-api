@@ -1,5 +1,30 @@
 import { z } from 'zod';
 
+const priceOptionSchema = z.object({
+  key: z.string().trim().min(1).max(40).regex(/^[a-z0-9_-]+$/i, 'Use letters, numbers, - or _'),
+  label: z.string().trim().min(1).max(60),
+  price: z.number().positive(),
+  mrp: z.number().nonnegative().optional(),
+});
+
+// Visiting charges are no longer billed: the field stays for old records but
+// is always stored as 0.
+const pricingSchema = z
+  .object({
+    mode: z.enum(['FIXED', 'HOURLY', 'ESTIMATE']).optional(),
+    hourlyRate: z.number().nonnegative().optional(),
+    basePrice: z.number().nonnegative().default(0),
+    visitingCharge: z.number().nonnegative().default(0).transform(() => 0),
+    inspectionCharge: z.number().nonnegative().default(0),
+    emergencyCharge: z.number().nonnegative().default(0),
+    mrp: z.number().nonnegative().optional(),
+    options: z.array(priceOptionSchema).max(12).optional(),
+  })
+  .refine((p) => !p.options || new Set(p.options.map((o) => o.key.toLowerCase())).size === p.options.length, {
+    message: 'Each price option needs a different key',
+    path: ['options'],
+  });
+
 export const createServiceSchema = z.object({
   name: z.string().min(2),
   description: z.string().optional(),
@@ -13,16 +38,7 @@ export const createServiceSchema = z.object({
   solutionTypeIds: z.array(z.string()).default([]),
   requiredSkills: z.array(z.string()).default([]),
   expectedDurationMinutes: z.number().default(60),
-  pricing: z
-    .object({
-      mode: z.enum(['FIXED', 'HOURLY', 'ESTIMATE']).optional(),
-      hourlyRate: z.number().nonnegative().optional(),
-      basePrice: z.number().nonnegative().default(0),
-      visitingCharge: z.number().nonnegative().default(0),
-      inspectionCharge: z.number().nonnegative().default(0),
-      emergencyCharge: z.number().nonnegative().default(0),
-    })
-    .default({ basePrice: 0, visitingCharge: 0, inspectionCharge: 0, emergencyCharge: 0 }),
+  pricing: pricingSchema.default({ basePrice: 0, visitingCharge: 0, inspectionCharge: 0, emergencyCharge: 0 }),
   taxRateId: z.string().optional(),
   warrantyPeriodDays: z.number().default(0),
   reopenPeriodDaysOverride: z.number().optional(),
@@ -46,16 +62,7 @@ export const updateServiceSchema = z.object({
   solutionTypeIds: z.array(z.string()).optional(),
   requiredSkills: z.array(z.string()).optional(),
   expectedDurationMinutes: z.number().optional(),
-  pricing: z
-    .object({
-      mode: z.enum(['FIXED', 'HOURLY', 'ESTIMATE']).optional(),
-      hourlyRate: z.number().nonnegative().optional(),
-      basePrice: z.number().nonnegative().default(0),
-      visitingCharge: z.number().nonnegative().default(0),
-      inspectionCharge: z.number().nonnegative().default(0),
-      emergencyCharge: z.number().nonnegative().default(0),
-    })
-    .optional(),
+  pricing: pricingSchema.optional(),
   taxRateId: z.string().optional(),
   warrantyPeriodDays: z.number().optional(),
   reopenPeriodDaysOverride: z.number().optional(),

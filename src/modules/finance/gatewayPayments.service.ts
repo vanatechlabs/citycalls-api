@@ -86,7 +86,13 @@ export async function processGatewayWebhook(raw: Buffer, signature: string) {
   if (!/^[a-f0-9]{64}$/.test(signature) || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) throw new UnauthorizedError('Invalid webhook signature');
   const event = JSON.parse(raw.toString('utf8')) as { event?: string; payload?: { payment?: { entity?: { id?: string; order_id?: string } } } };
   const payment = event.payload?.payment?.entity;
-  if (event.event === 'payment.captured' && payment?.id && payment.order_id && await GatewayPaymentModel.exists({ orderId: payment.order_id })) await applyCapturedPayment(payment.order_id, payment.id);
+  if (event.event !== 'payment.captured' || !payment?.id || !payment.order_id) return;
+  if (await GatewayPaymentModel.exists({ orderId: payment.order_id })) { await applyCapturedPayment(payment.order_id, payment.id); return; }
+  const { BookingCheckoutModel } = await import('../service-requests/bookingCheckout.model');
+  if (await BookingCheckoutModel.exists({ orderId: payment.order_id })) {
+    const { finalizeBookingCheckout } = await import('../service-requests/bookingCheckout.service');
+    await finalizeBookingCheckout(payment.order_id, payment.id);
+  }
 }
 
 let recovering = false;
@@ -102,5 +108,7 @@ export async function recoverGatewayPayments() {
         if (captured) await applyCapturedPayment(order.orderId, captured.id);
       } catch (error) { console.error('[gateway-recovery]', error instanceof Error ? error.message : error); }
     }
+    const { recoverBookingCheckouts } = await import('../service-requests/bookingCheckout.service');
+    await recoverBookingCheckouts();
   } finally { recovering = false; }
 }

@@ -56,6 +56,14 @@ export async function createRazorpayOrder(input: {
   return body;
 }
 
+/** Read-only Razorpay API call (payments, order payments) for verification. */
+export async function razorpayGet(path: string): Promise<Record<string, unknown>> {
+  const auth = Buffer.from(`${env.razorpay.keyId}:${env.razorpay.keySecret}`).toString('base64');
+  const response = await fetch(`${API_BASE}/${path}`, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  if (!response.ok) throw new AppError(502, 'Payment provider verification is temporarily unavailable');
+  return response.json() as Promise<Record<string, unknown>>;
+}
+
 // Checkout's success handler returns razorpay_signature = HMAC-SHA256 of
 // "<order_id>|<payment_id>" keyed with the secret.
 export function verifyRazorpaySignature(orderId: string, paymentId: string, signature: string) {

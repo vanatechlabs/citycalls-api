@@ -17,6 +17,7 @@ import { AccessTokenPayload } from '../../lib/jwt';
 import { DataScope } from '../users/users.types';
 import { isCustomerRole, resolveOwnCustomerId } from '../../lib/ownCustomerScope';
 import { restrictToOwnJobs } from '../../lib/ownFieldScope';
+import { applyBookingPrepayment } from './bookingPrepayment';
 
 export async function convertProformaToInvoice(proformaId: string, actor: AccessTokenPayload) {
   assertFinanceStaff(actor);
@@ -49,6 +50,7 @@ export async function convertProformaToInvoice(proformaId: string, actor: Access
   } }, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true });
 
   await proformaService.markConverted(proformaId, actor);
+  const prepaid = await applyBookingPrepayment(invoice);
 
   await logActivity({
     entityType: 'INVOICE',
@@ -59,7 +61,7 @@ export async function convertProformaToInvoice(proformaId: string, actor: Access
     newValue: { proformaInvoiceId: proformaId, number },
   });
 
-  return invoice;
+  return prepaid ? (await InvoiceModel.findById(invoice._id)) ?? invoice : invoice;
 }
 
 interface LineItemInput {
@@ -147,6 +149,7 @@ export async function createDirectInvoice(input: CreateDirectInvoiceInput, actor
     module: 'finance',
     newValue: { number, total: totals.total },
   });
+  if (await applyBookingPrepayment(invoice)) return (await InvoiceModel.findById(invoice._id)) ?? invoice;
 
   return invoice;
 }

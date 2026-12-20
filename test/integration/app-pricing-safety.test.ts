@@ -59,6 +59,11 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
   afterAll(async () => { await mongoose.disconnect(); await db?.stop(); });
   beforeEach(async () => {
     for (const collection of Object.values(mongoose.connection.collections)) await collection.deleteMany({});
+    // The auth middleware loads the signed-in user from the database.
+    await UserModel.create([
+      { _id: admin.sub, name: 'Admin', mobile: '9000000100', passwordHash: 'unused', role: 'SUPER_ADMIN' },
+      { _id: customerActor.sub, name: 'Customer', mobile: '9000000001', passwordHash: 'unused', role: 'CUSTOMER' },
+    ]);
     customer = await CustomerModel.create({ name: 'Customer', userId: customerActor.sub, contacts: [{ mobile: '9000000001', isPrimary: true }] });
     const [normal, help, appliance] = await MasterModel.create([
       { masterType: 'SERVICE_CATEGORY', key: 'BEAUTY_SALOON', label: 'Salon' },
@@ -85,8 +90,17 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     hourly.pricing.mode = 'FIXED';
     expect(await quoteService(hourly, { hours: 3, helpers: 2 })).toMatchObject({ mode: 'FIXED', total: 150 });
   });
-  it('quotes only inspection/visit charges for appliance repair', async () => {
-    expect(await quoteService(repair)).toMatchObject({ mode: 'ESTIMATE', total: 150 });
+  it('quotes a per-appliance service charge and never a visiting charge', async () => {
+    expect(await quoteService(repair)).toMatchObject({ mode: 'ESTIMATE', total: 100, visitingCharge: 0, prepayable: false });
+    expect(await quoteService(repair, { quantity: 3 })).toMatchObject({ quantity: 3, total: 300 });
+    await expect(quoteService(repair, { quantity: 11 })).rejects.toThrow('between 1 and');
+    expect((await quoteService(fixed)).items.map(item => item.description)).not.toContain('Visiting charge');
+  });
+  it('charges the admin-set price of the chosen BHK option', async () => {
+    fixed.pricing.options = [{ key: '1bhk', label: '1 BHK', price: 899 }, { key: '2bhk', label: '2 BHK', price: 1199, mrp: 1499 }];
+    await expect(quoteService(fixed)).rejects.toThrow('Choose an option');
+    await expect(quoteService(fixed, { optionKey: '4bhk' })).rejects.toThrow('no longer available');
+    expect(await quoteService(fixed, { optionKey: '2BHK' })).toMatchObject({ mode: 'FIXED', total: 1199, prepayable: true, option: { key: '2bhk', label: '2 BHK' } });
   });
   it('rejects out-of-range hourly plans and unpublished prices', async () => {
     await expect(quoteService(hourly, { hours: 17 })).rejects.toThrow();
@@ -152,6 +166,12 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     });
     const techActor: AccessTokenPayload = { sub: technician.id, role: 'VENDOR_TECHNICIAN', vendorId: vendor.id };
     await VendorTechnicianModel.create({ userId: technician._id, vendorId: vendor._id });
+    // A real technician of the same vendor who is not on this job.
+    const otherTechnician = await UserModel.create({
+      name: 'Other technician', mobile: '9000000016', passwordHash: 'unused',
+      role: 'VENDOR_TECHNICIAN', vendorId: vendor._id,
+    });
+    const otherTechActor: AccessTokenPayload = { sub: otherTechnician.id, role: 'VENDOR_TECHNICIAN', vendorId: vendor.id };
     const app = createApp();
     const base = '/api/v1/service-requests';
     const auth = (actor: AccessTokenPayload) => 'Bearer ' + signAccessToken(actor);
@@ -182,7 +202,7 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
       .expect(response => expect(response.body.data.inviteCode).toBe(invite.inviteCode));
     await request(app).get(path).set('Authorization', auth(admin)).expect(200)
       .expect(response => expect(response.body.data.inviteCode).toBeUndefined());
-    await request(app).get(path).set('Authorization', auth({ ...techActor, sub: new Types.ObjectId().toString() })).expect(404);
+    await request(app).get(path).set('Authorization', auth(otherTechActor)).expect(404);
     await request(app).patch(path).set('Authorization', auth(techActor)).send({ arrival: 'BLOCKED' }).expect(200);
     await request(app).put(path).set('Authorization', auth(customerActor)).send(invite).expect(409);
     await request(app).get(path).set('Authorization', auth(customerActor)).expect(200)
@@ -205,7 +225,7 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     await ServiceRequestModel.updateOne({ _id: sr.id }, { $set: { scheduledSlot: 'Morning' } });
     // Live location: only the assigned technician, only while en route.
     const ping = { lat: 28.6, lng: 77.2 };
-    await request(app).post(jobPath + '/location-ping').set('Authorization', auth({ ...techActor, sub: new Types.ObjectId().toString() })).send(ping).expect(404);
+    await request(app).post(jobPath + '/location-ping').set('Authorization', auth(otherTechActor)).send(ping).expect(404);
     await request(app).post(jobPath + '/location-ping').set('Authorization', auth(techActor)).send(ping).expect(409);
     await request(app).post(jobPath + '/location-ping').set('Authorization', auth(customerActor)).send(ping).expect(403);
     // Nearby alert: one notification per visit when inside 500 m of the pin.

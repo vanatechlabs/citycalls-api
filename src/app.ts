@@ -42,6 +42,7 @@ import appointmentSlotsRoutes from './modules/appointment-slots/appointmentSlots
 import customerAppHomeBannerRoutes from './modules/customer-app/home-banners/homeBanner.routes';
 import customerAppSalonBannerRoutes from './modules/customer-app/salon-banners/salonBanner.routes';
 import customerAppHelpNowBannerRoutes from './modules/customer-app/helpnow-banners/helpNowBanner.routes';
+import customerAppStorefrontRoutes from './modules/customer-app/storefront/storefront.routes';
 import cityCallsHomeHeroRoutes from './modules/websites/city-calls/home-page/hero-carousel/heroSlide.routes';
 import cityCallsHomeOffersRoutes from './modules/websites/city-calls/home-page/offers/offers.routes';
 import cityCallsHomeFeaturesRoutes from './modules/websites/city-calls/home-page/features/features.routes';
@@ -142,6 +143,7 @@ export function createApp(): Application {
   app.use('/api/v1', customerAppHomeBannerRoutes);
   app.use('/api/v1', customerAppSalonBannerRoutes);
   app.use('/api/v1', customerAppHelpNowBannerRoutes);
+  app.use('/api/v1', customerAppStorefrontRoutes);
   app.use('/api/v1', cityCallsHomeHeroRoutes);
   app.use('/api/v1', cityCallsHomeOffersRoutes);
   app.use('/api/v1', cityCallsHomeFeaturesRoutes);

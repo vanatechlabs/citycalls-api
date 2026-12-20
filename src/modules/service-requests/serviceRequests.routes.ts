@@ -21,7 +21,11 @@ import {
   verifyCompletionOtpSchema,
   locationPingSchema,
   listServiceRequestsQuerySchema,
+  bookingCheckoutSchema,
+  bookingCheckoutConfirmSchema,
 } from './serviceRequests.validation';
+import { confirmBookingCheckout, createBookingCheckout, getBookingCheckout, listBookingCheckoutReviews, resolveBookingCheckout, retryBookingCheckout } from './bookingCheckout.service';
+import { CHECKOUT_RESOLUTIONS } from './bookingCheckout.model';
 import * as ctrl from './serviceRequests.controller';
 import { gateAccessRouter } from './gateAccess.routes';
 
@@ -32,6 +36,14 @@ router.patch('/service-requests/:id/vendor-technician', authMiddleware, requireP
 router.get('/service-requests', authMiddleware, requirePermission('serviceRequests', 'view'), validate(listServiceRequestsQuerySchema, 'query'), ctrl.listServiceRequestsHandler);
 router.get('/service-requests/:id', authMiddleware, requirePermission('serviceRequests', 'view'), ctrl.getServiceRequestHandler);
 router.post('/service-requests/quote', authMiddleware, requirePermission('catalog', 'view'), validate(bookingQuoteSchema), ctrl.bookingQuoteHandler);
+// Fixed-price bookings paid online with Razorpay before the job is created.
+router.post('/service-requests/checkout', authMiddleware, validate(bookingCheckoutSchema), async (req: ScopedRequest, res, next) => { try { if (!req.user) throw new UnauthorizedError(); sendSuccess(res, await createBookingCheckout(req.body, req.user), 'Checkout created'); } catch (error) { next(error); } });
+router.post('/service-requests/checkout/confirm', authMiddleware, validate(bookingCheckoutConfirmSchema), async (req: ScopedRequest, res, next) => { try { if (!req.user) throw new UnauthorizedError(); sendSuccess(res, await confirmBookingCheckout(req.body, req.user), 'Payment checked'); } catch (error) { next(error); } });
+router.get('/service-requests/checkout/reviews', authMiddleware, requirePermission('finance', 'viewFinancial'), async (_req: ScopedRequest, res, next) => { try { sendSuccess(res, await listBookingCheckoutReviews(), 'Booking payments to review'); } catch (error) { next(error); } });
+const checkoutOrderParam = z.object({ orderId: z.string().regex(/^order_[A-Za-z0-9]+$/) });
+router.post('/service-requests/checkout/:orderId/retry', authMiddleware, requirePermission('finance', 'edit'), validate(checkoutOrderParam, 'params'), validate(z.object({ scheduledDate: z.coerce.date().optional(), scheduledSlot: z.string().trim().min(1).max(40).optional() }).refine((v) => Boolean(v.scheduledDate) === Boolean(v.scheduledSlot), { message: 'Choose both date and time slot' })), async (req: ScopedRequest, res, next) => { try { sendSuccess(res, await retryBookingCheckout(paramAsString(req.params.orderId), req.body), 'Booking retried'); } catch (error) { next(error); } });
+router.post('/service-requests/checkout/:orderId/resolve', authMiddleware, requirePermission('finance', 'edit'), validate(checkoutOrderParam, 'params'), validate(z.object({ outcome: z.enum(CHECKOUT_RESOLUTIONS), note: z.string().trim().min(3).max(500) })), async (req: ScopedRequest, res, next) => { try { if (!req.user) throw new UnauthorizedError(); sendSuccess(res, await resolveBookingCheckout(paramAsString(req.params.orderId), req.user, req.body), 'Payment closed'); } catch (error) { next(error); } });
+router.get('/service-requests/checkout/:orderId', authMiddleware, async (req: ScopedRequest, res, next) => { try { if (!req.user) throw new UnauthorizedError(); const orderId = paramAsString(req.params.orderId); if (!/^order_[A-Za-z0-9]+$/.test(orderId)) throw new UnauthorizedError('Unknown checkout'); sendSuccess(res, await getBookingCheckout(orderId, req.user), 'Checkout status'); } catch (error) { next(error); } });
 router.post('/service-requests', authMiddleware, optionalPermission('serviceRequests', 'create'), validate(createServiceRequestSchema), ctrl.createServiceRequestHandler);
 router.patch('/service-requests/:id/status', authMiddleware, requirePermission('serviceRequests', 'edit'), validate(changeStatusSchema), ctrl.changeStatusHandler);
 router.patch('/service-requests/:id/reschedule', authMiddleware, requirePermission('serviceRequests', 'edit'), validate(rescheduleSchema), ctrl.rescheduleHandler);
