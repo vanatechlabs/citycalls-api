@@ -31,6 +31,12 @@ describe('Customer app home banner validation', () => {
     expect(updateHomeBannerSchema.safeParse({ image: 'banner.png' }).success).toBe(false);
   });
 
+  it('links a banner to a service, and clears the link with an empty value', () => {
+    expect(createHomeBannerSchema.parse({ ...validBanner, serviceId: '64b7f0c2a1b2c3d4e5f60718' }).serviceId).toBe('64b7f0c2a1b2c3d4e5f60718');
+    expect(updateHomeBannerSchema.parse({ serviceId: '' }).serviceId).toBeNull();
+    expect(updateHomeBannerSchema.safeParse({ serviceId: 'ac-repair' }).success).toBe(false);
+  });
+
   it('rejects an empty update', () => {
     expect(updateHomeBannerSchema.safeParse({}).success).toBe(false);
   });

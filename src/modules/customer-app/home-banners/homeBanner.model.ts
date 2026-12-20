@@ -1,4 +1,4 @@
-import { Document, Schema, model } from 'mongoose';
+import { Document, Schema, Types, model } from 'mongoose';
 
 export const HOME_BANNER_STATUSES = ['ACTIVE', 'INACTIVE'] as const;
 export type HomeBannerStatus = (typeof HOME_BANNER_STATUSES)[number];
@@ -14,6 +14,9 @@ export interface IHomeBanner extends Document {
   buttonText: string;
   image?: string;
   altText?: string;
+  // The service the banner opens in the app; empty = the app picks the
+  // service whose name best matches the banner title.
+  serviceId?: Types.ObjectId | null;
   sortOrder: number;
   status: HomeBannerStatus;
   createdAt: Date;
@@ -31,6 +34,7 @@ const homeBannerSchema = new Schema<IHomeBanner>(
     // new banner's Mongo id is available (same as the website hero slides).
     image: { type: String, trim: true },
     altText: { type: String, trim: true, maxlength: 160 },
+    serviceId: { type: Schema.Types.ObjectId, ref: 'Service' },
     sortOrder: { type: Number, min: 0, default: 0 },
     status: { type: String, enum: HOME_BANNER_STATUSES, default: 'ACTIVE' },
   },
