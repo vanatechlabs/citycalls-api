@@ -14,6 +14,7 @@ import { ProformaInvoiceModel } from '../../src/modules/finance/proformaInvoices
 import { PaymentReceiptModel } from '../../src/modules/finance/paymentReceipts.model';
 import { OtpModel } from '../../src/modules/auth/otp.model';
 import { quoteService } from '../../src/modules/catalog/servicePricing';
+import { bulkChangeCategory, createService, updateService } from '../../src/modules/catalog/catalog.service';
 import { assignServiceRequest, createServiceRequest, updateStatus, verifyCompletionOtp } from '../../src/modules/service-requests/serviceRequests.service';
 import { completeVisit, processSyncBatch } from '../../src/modules/field-execution/serviceVisits.service';
 import { getProformaInvoice, acceptProformaInvoice, listProformaInvoices } from '../../src/modules/finance/proformaInvoices.service';
@@ -101,6 +102,24 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     await expect(quoteService(fixed)).rejects.toThrow('Choose an option');
     await expect(quoteService(fixed, { optionKey: '4bhk' })).rejects.toThrow('no longer available');
     expect(await quoteService(fixed, { optionKey: '2BHK' })).toMatchObject({ mode: 'FIXED', total: 1199, prepayable: true, option: { key: '2bhk', label: '2 BHK' } });
+  });
+  it('keeps a sub-category inside its own category', async () => {
+    const salon = await MasterModel.findOne({ key: 'BEAUTY_SALOON' });
+    const help = await MasterModel.findOne({ key: 'HELP_NOW' });
+    const facials = await MasterModel.create({ masterType: 'SERVICE_CATEGORY', key: 'BEAUTY_SALOON__FACIALS', label: 'Facials', parentId: salon!._id });
+    const created = await createService({ name: 'Gold Facial', categoryId: salon!._id, subCategoryId: facials._id, active: true, pricing: { basePrice: 999 } });
+    expect(String(created.subCategoryId)).toBe(facials.id);
+    await expect(createService({ name: 'Cooking help', categoryId: help!._id, subCategoryId: facials._id, active: true, pricing: { basePrice: 199 } }))
+      .rejects.toMatchObject({ statusCode: 422 });
+    // Moving the service drops a sub-category that no longer fits; null clears it.
+    const moved = await updateService(created.id, { categoryId: help!._id });
+    expect(moved.subCategoryId).toBeUndefined();
+    await updateService(created.id, { categoryId: salon!._id, subCategoryId: facials._id });
+    expect((await updateService(created.id, { subCategoryId: null })).subCategoryId ?? null).toBeNull();
+    await updateService(created.id, { subCategoryId: facials._id });
+    expect(await bulkChangeCategory([created.id, fixed.id], salon!.id)).toEqual({ matched: 2, modified: 0 });
+    expect(await bulkChangeCategory([created.id], help!.id)).toEqual({ matched: 1, modified: 1 });
+    expect((await ServiceModel.findById(created.id))!.subCategoryId).toBeUndefined();
   });
   it('rejects out-of-range hourly plans and unpublished prices', async () => {
     await expect(quoteService(hourly, { hours: 17 })).rejects.toThrow();

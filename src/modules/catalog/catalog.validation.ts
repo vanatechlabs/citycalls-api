@@ -25,11 +25,17 @@ const pricingSchema = z
     path: ['options'],
   });
 
+// '' or null clears the sub-category (the app then groups the service by name).
+const subCategoryIdSchema = z.preprocess(
+  (value) => (value === '' ? null : value),
+  z.string().regex(/^[a-f\d]{24}$/i, 'Pick a valid sub-category').nullable().optional(),
+);
+
 export const createServiceSchema = z.object({
   name: z.string().min(2),
   description: z.string().optional(),
   categoryId: z.string(),
-  subCategoryId: z.string().optional(),
+  subCategoryId: subCategoryIdSchema,
   applicableBrandIds: z.array(z.string()).default([]),
   applicableProductTypeIds: z.array(z.string()).default([]),
   complaintTypeIds: z.array(z.string()).default([]),
@@ -53,7 +59,7 @@ export const updateServiceSchema = z.object({
   name: z.string().min(2).optional(),
   description: z.string().optional(),
   categoryId: z.string().optional(),
-  subCategoryId: z.string().optional(),
+  subCategoryId: subCategoryIdSchema,
   applicableBrandIds: z.array(z.string()).optional(),
   applicableProductTypeIds: z.array(z.string()).optional(),
   complaintTypeIds: z.array(z.string()).optional(),

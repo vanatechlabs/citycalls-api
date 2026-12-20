@@ -2,7 +2,7 @@ import { assertServicePriced, effectivePricing } from './servicePricing';
 import { ServiceModel } from './catalog.model';
 import { BranchModel } from '../organization/organization.model';
 import { MasterModel } from '../config/master.model';
-import { NotFoundError } from '../../lib/errors';
+import { NotFoundError, ValidationError } from '../../lib/errors';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 import { resolveVerticalCategoryIds } from '../../lib/verticals';
 
@@ -78,8 +78,28 @@ export async function getServiceDiagnostics(id: string) {
   };
 }
 
+// A sub-category is a SERVICE_CATEGORY whose parent is the service's own
+// category. Moving a service to another category drops a sub-category that
+// no longer fits unless a new one was sent with it.
+async function checkSubCategory(service: InstanceType<typeof ServiceModel>, sentSubCategory: boolean) {
+  if (!service.subCategoryId) return;
+  const fits = await MasterModel.exists({
+    _id: service.subCategoryId,
+    masterType: 'SERVICE_CATEGORY',
+    parentId: service.categoryId,
+  });
+  if (fits) return;
+  if (sentSubCategory) {
+    throw new ValidationError([
+      { field: 'subCategoryId', code: 'INVALID', message: 'Pick a sub-category of the chosen category' },
+    ]);
+  }
+  service.set('subCategoryId', undefined);
+}
+
 export async function createService(data: Record<string, unknown>) {
   const service = new ServiceModel(data);
+  await checkSubCategory(service, data.subCategoryId != null);
   if (service.active) await assertServicePriced(service);
   return service.save();
 }
@@ -88,6 +108,7 @@ export async function updateService(id: string, data: Record<string, unknown>) {
   const service = await ServiceModel.findById(id);
   if (!service) throw new NotFoundError('Service not found');
   service.set(data);
+  await checkSubCategory(service, data.subCategoryId != null);
   if (service.active) await assertServicePriced(service);
   return service.save();
 }
@@ -95,8 +116,15 @@ export async function updateService(id: string, data: Record<string, unknown>) {
 export async function bulkChangeCategory(ids: string[], categoryId: string) {
   const category = await MasterModel.findOne({ _id: categoryId, masterType: 'SERVICE_CATEGORY' }).select('_id');
   if (!category) throw new NotFoundError('Category not found');
-  const result = await ServiceModel.updateMany({ _id: { $in: ids } }, { $set: { categoryId } });
-  return { matched: result.matchedCount, modified: result.modifiedCount };
+  // Services that really move lose a sub-category of their old category.
+  const [result, matched] = await Promise.all([
+    ServiceModel.updateMany(
+      { _id: { $in: ids }, categoryId: { $ne: categoryId } },
+      { $set: { categoryId }, $unset: { subCategoryId: 1 } }
+    ),
+    ServiceModel.countDocuments({ _id: { $in: ids } }),
+  ]);
+  return { matched, modified: result.modifiedCount };
 }
 const CATEGORY_KEYS_WITHOUT_DIAGNOSTICS = ['BEAUTY_SALOON', 'HELP_NOW'];
 
