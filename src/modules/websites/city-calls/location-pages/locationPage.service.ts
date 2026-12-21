@@ -4,6 +4,8 @@ import { ConflictError, NotFoundError, ValidationError } from '../../../../lib/e
 import { cleanBlogHtml } from '../blogs/blogs.service';
 import { NavbarMenuModel } from '../navbar/navbarMenu.model';
 import { NavbarServiceModel } from '../navbar/navbarService.model';
+import { SubLocationPageModel } from '../sub-location-pages/subLocationPage.model';
+import { listPublicSubLocations } from '../sub-location-pages/subLocationPage.service';
 import { LocationPageModel, LocationPageType } from './locationPage.model';
 import { CreateLocationPageInput, UpdateLocationPageInput } from './locationPage.validation';
 
@@ -133,6 +135,11 @@ export async function updateLocationPage(id: string, data: UpdateLocationPageInp
 
 export async function deleteLocationPage(id: string) {
   assertId(id);
+  // Its sub location pages would be left without a city / URL.
+  const areas = await SubLocationPageModel.countDocuments({ parentId: id });
+  if (areas > 0) {
+    throw new ConflictError(`This location page has ${areas} sub location page${areas === 1 ? '' : 's'} — delete or move them first.`, 'HAS_SUB_LOCATIONS');
+  }
   const deleted = await LocationPageModel.findByIdAndDelete(id);
   if (!deleted) throw new NotFoundError('Location page not found');
 }
@@ -148,14 +155,14 @@ export function listPublicLocationPages(path?: string) {
 }
 
 // The page plus links for internal linking: the same page in other cities,
-// and other pages for the same city.
+// other pages for the same city, and its own areas (sub location pages).
 export async function getPublicLocationPage(slug: string) {
   const page = await LocationPageModel.findOne({ slug: slug.toLowerCase(), status: 'PUBLISHED' })
     .select('-__v -createdBy -updatedBy -status')
     .lean();
   if (!page) throw new NotFoundError('Location page not found');
 
-  const [otherCities, sameCity] = await Promise.all([
+  const [otherCities, sameCity, subLocations] = await Promise.all([
     LocationPageModel.find({ status: 'PUBLISHED', servicePath: page.servicePath, _id: { $ne: page._id } })
       .sort({ location: 1 })
       .limit(60)
@@ -170,6 +177,7 @@ export async function getPublicLocationPage(slug: string) {
       .limit(60)
       .select(LINK_FIELDS)
       .lean(),
+    listPublicSubLocations(page._id),
   ]);
-  return { ...page, otherCities, sameCity };
+  return { ...page, otherCities, sameCity, subLocations };
 }
