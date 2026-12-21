@@ -22,12 +22,8 @@ const featureSchema = z.object({
   subtitle: text(40).default(''),
 }).strict();
 
-const fields = {
-  pageType: z.enum(LOCATION_PAGE_TYPES),
-  // Required for SERVICE pages (checked below / in the service).
-  navServiceId: objectId.nullable(),
-  location: z.string().trim().min(2, 'Location / city is required').max(80),
-  slug: locationSlugSchema,
+// Hero, content, SEO and status — the same on sub location pages.
+export const pageContentFields = {
   heroEyebrow: text(80),
   title: z.string().trim().min(3, 'Page title (H1) is required').max(200),
   highlight: text(100),
@@ -48,25 +44,41 @@ const fields = {
   status: z.enum(LOCATION_PAGE_STATUSES),
 };
 
+// On create the optional parts default to empty and the page to a draft.
+const c = pageContentFields;
+export const pageContentCreateFields = {
+  ...c,
+  heroEyebrow: c.heroEyebrow.default(''),
+  highlight: c.highlight.default(''),
+  features: c.features.default([]),
+  heroImage: c.heroImage.default(''),
+  heroImageAlt: c.heroImageAlt.default(''),
+  highlightedHeading: c.highlightedHeading.default(''),
+  metaTitle: c.metaTitle.default(''),
+  metaKeywords: c.metaKeywords.default(''),
+  metaDescription: c.metaDescription.default(''),
+  canonicalTag: c.canonicalTag.default(''),
+  ogTitle: c.ogTitle.default(''),
+  ogImage: c.ogImage.default(''),
+  openGraphTags: c.openGraphTags.default(''),
+  schemaMarkup: c.schemaMarkup.default(''),
+  status: c.status.default('DRAFT'),
+};
+
+const fields = {
+  pageType: z.enum(LOCATION_PAGE_TYPES),
+  // Required for SERVICE pages (checked below / in the service).
+  navServiceId: objectId.nullable(),
+  location: z.string().trim().min(2, 'Location / city is required').max(80),
+  slug: locationSlugSchema,
+  ...pageContentFields,
+};
+
 export const createLocationPageSchema = z
   .object({
     ...fields,
     navServiceId: fields.navServiceId.optional(),
-    heroEyebrow: fields.heroEyebrow.default(''),
-    highlight: fields.highlight.default(''),
-    features: fields.features.default([]),
-    heroImage: fields.heroImage.default(''),
-    heroImageAlt: fields.heroImageAlt.default(''),
-    highlightedHeading: fields.highlightedHeading.default(''),
-    metaTitle: fields.metaTitle.default(''),
-    metaKeywords: fields.metaKeywords.default(''),
-    metaDescription: fields.metaDescription.default(''),
-    canonicalTag: fields.canonicalTag.default(''),
-    ogTitle: fields.ogTitle.default(''),
-    ogImage: fields.ogImage.default(''),
-    openGraphTags: fields.openGraphTags.default(''),
-    schemaMarkup: fields.schemaMarkup.default(''),
-    status: fields.status.default('DRAFT'),
+    ...pageContentCreateFields,
   })
   .strict()
   .refine((value) => value.pageType === 'HOME' || !!value.navServiceId, {

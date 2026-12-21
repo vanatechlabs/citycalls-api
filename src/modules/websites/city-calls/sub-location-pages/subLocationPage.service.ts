@@ -1,0 +1,125 @@
+import { Types } from 'mongoose';
+import { ActorSnapshot } from '../../../../lib/actor';
+import { ConflictError, NotFoundError, ValidationError } from '../../../../lib/errors';
+import { cleanBlogHtml } from '../blogs/blogs.service';
+import { LocationPageModel } from '../location-pages/locationPage.model';
+import { SubLocationPageModel } from './subLocationPage.model';
+import { CreateSubLocationPageInput, UpdateSubLocationPageInput } from './subLocationPage.validation';
+
+// What admin shows of a sub location page's location page.
+const PARENT_FIELDS = 'pageType title slug location serviceName status';
+
+function assertId(id: string) {
+  if (!Types.ObjectId.isValid(id)) throw new NotFoundError('Sub location page not found');
+}
+
+async function assertParent(parentId: string) {
+  const parent = Types.ObjectId.isValid(parentId) ? await LocationPageModel.findById(parentId).select('_id').lean() : null;
+  if (!parent) throw new ValidationError([{ field: 'parentId', code: 'NOT_FOUND', message: 'Please select the location page' }]);
+}
+
+async function assertSlugFree(parentId: string, slug: string, exceptId?: string) {
+  const clash = await SubLocationPageModel.findOne({ parentId, slug, ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).select('_id').lean();
+  if (clash) throw new ConflictError('Another sub location of this location page already uses this URL — please change it.', 'SLUG_TAKEN');
+}
+
+async function parentsById(ids: Types.ObjectId[]) {
+  const parents = await LocationPageModel.find({ _id: { $in: ids } }).select(PARENT_FIELDS).lean();
+  return new Map(parents.map((p) => [p._id.toString(), p]));
+}
+
+// ── Admin ──────────────────────────────────────────────────────────────────
+// "Select Location Page": every location page, by city.
+export function listParentOptions() {
+  return LocationPageModel.find().sort({ location: 1, title: 1 }).select(PARENT_FIELDS).lean();
+}
+
+const LIST_FIELDS = 'parentId location slug title status createdAt updatedAt createdBy updatedBy';
+
+// Each with the location page it belongs to (`parent`, null if since deleted).
+export async function listAdminSubLocationPages() {
+  const pages = await SubLocationPageModel.find().sort({ createdAt: -1 }).select(LIST_FIELDS).lean();
+  const parents = await parentsById(pages.map((p) => p.parentId));
+  return pages.map((p) => ({ ...p, parent: parents.get(p.parentId.toString()) ?? null }));
+}
+
+export async function getAdminSubLocationPage(id: string) {
+  assertId(id);
+  const page = await SubLocationPageModel.findById(id).select('-__v').lean();
+  if (!page) throw new NotFoundError('Sub location page not found');
+  const parent = await LocationPageModel.findById(page.parentId).select(PARENT_FIELDS).lean();
+  return { ...page, parent };
+}
+
+export async function createSubLocationPage(data: CreateSubLocationPageInput, actor: ActorSnapshot) {
+  await assertParent(data.parentId);
+  await assertSlugFree(data.parentId, data.slug);
+  const created = await SubLocationPageModel.create({
+    ...data,
+    content: cleanBlogHtml(data.content),
+    createdBy: actor,
+    updatedBy: actor,
+  });
+  return created.toObject();
+}
+
+export async function updateSubLocationPage(id: string, data: UpdateSubLocationPageInput, actor: ActorSnapshot) {
+  assertId(id);
+  const existing = await SubLocationPageModel.findById(id).select('parentId slug').lean();
+  if (!existing) throw new NotFoundError('Sub location page not found');
+  if (data.parentId) await assertParent(data.parentId);
+  if (data.parentId || data.slug) await assertSlugFree(data.parentId ?? existing.parentId.toString(), data.slug ?? existing.slug, id);
+
+  const set: Record<string, unknown> = { ...data, updatedBy: actor };
+  if (data.content !== undefined) set.content = cleanBlogHtml(data.content);
+  const updated = await SubLocationPageModel.findByIdAndUpdate(id, { $set: set }, { new: true, runValidators: true })
+    .select('-__v')
+    .lean();
+  if (!updated) throw new NotFoundError('Sub location page not found');
+  return updated;
+}
+
+export async function deleteSubLocationPage(id: string) {
+  assertId(id);
+  const deleted = await SubLocationPageModel.findByIdAndDelete(id);
+  if (!deleted) throw new NotFoundError('Sub location page not found');
+}
+
+// ── Website ────────────────────────────────────────────────────────────────
+const LINK_FIELDS = 'location slug title updatedAt';
+
+// A location page's published areas — its "Areas we serve" links.
+export function listPublicSubLocations(parentId: Types.ObjectId) {
+  return SubLocationPageModel.find({ parentId, status: 'PUBLISHED' }).sort({ location: 1 }).select(LINK_FIELDS).lean();
+}
+
+// Every published sub location page whose location page is published too,
+// as its website path (for the sitemap).
+export async function listPublishedSubLocationPaths() {
+  const parents = await LocationPageModel.find({ status: 'PUBLISHED' }).select('slug').lean();
+  const slugById = new Map(parents.map((p) => [p._id.toString(), p.slug]));
+  const pages = await SubLocationPageModel.find({ status: 'PUBLISHED', parentId: { $in: parents.map((p) => p._id) } })
+    .sort({ createdAt: 1 })
+    .select('parentId slug updatedAt')
+    .lean();
+  return pages.map((p) => ({ path: `/${slugById.get(p.parentId.toString())}/${p.slug}`, updatedAt: p.updatedAt }));
+}
+
+// citycalls.in/<parentSlug>/<slug>: the page, its location page (service,
+// city, breadcrumb, fallback photo) and the location page's other areas.
+export async function getPublicSubLocationPage(parentSlug: string, slug: string) {
+  const parent = await LocationPageModel.findOne({ slug: parentSlug.toLowerCase(), status: 'PUBLISHED' })
+    .select('pageType serviceName servicePath menuName location slug title heroImage heroImageAlt')
+    .lean();
+  if (!parent) throw new NotFoundError('Sub location page not found');
+  const page = await SubLocationPageModel.findOne({ parentId: parent._id, slug: slug.toLowerCase(), status: 'PUBLISHED' })
+    .select('-__v -createdBy -updatedBy -status')
+    .lean();
+  if (!page) throw new NotFoundError('Sub location page not found');
+  const otherAreas = await SubLocationPageModel.find({ parentId: parent._id, status: 'PUBLISHED', _id: { $ne: page._id } })
+    .sort({ location: 1 })
+    .limit(60)
+    .select(LINK_FIELDS)
+    .lean();
+  return { ...page, parent, otherAreas };
+}

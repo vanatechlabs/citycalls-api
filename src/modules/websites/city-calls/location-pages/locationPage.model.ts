@@ -18,16 +18,9 @@ export interface LocationPageFeature {
   subtitle: string;
 }
 
-export interface LocationPageContent {
-  pageType: LocationPageType;
-  navServiceId?: Types.ObjectId;
-  // Copied from the Navbar List link when saved, so the page still reads
-  // right if the link is later renamed or removed.
-  serviceName: string;
-  servicePath: string;
-  menuName: string;
-  location: string;
-  slug: string;
+// What a location page and a sub location page both show: hero, content
+// below it, SEO and status.
+export interface PageContent {
   // Hero
   heroEyebrow: string;
   title: string;
@@ -52,6 +45,18 @@ export interface LocationPageContent {
   status: LocationPageStatus;
 }
 
+export interface LocationPageContent extends PageContent {
+  pageType: LocationPageType;
+  navServiceId?: Types.ObjectId;
+  // Copied from the Navbar List link when saved, so the page still reads
+  // right if the link is later renamed or removed.
+  serviceName: string;
+  servicePath: string;
+  menuName: string;
+  location: string;
+  slug: string;
+}
+
 export interface ILocationPage extends Document, LocationPageContent {
   createdBy?: ActorSnapshot;
   updatedBy?: ActorSnapshot;
@@ -67,6 +72,30 @@ const featureSchema = new Schema<LocationPageFeature>(
   { _id: false }
 );
 
+// Schema paths for PageContent (+ who created / last changed the page).
+export const PAGE_CONTENT_PATHS = {
+  heroEyebrow: { type: String, trim: true, maxlength: 80, default: '' },
+  title: { type: String, required: true, trim: true, maxlength: 200 },
+  highlight: { type: String, trim: true, maxlength: 100, default: '' },
+  shortDescription: { type: String, required: true, trim: true, maxlength: 700 },
+  features: { type: [featureSchema], default: [] },
+  heroImage: { type: String, trim: true, maxlength: 2048, default: '' },
+  heroImageAlt: { type: String, trim: true, maxlength: 200, default: '' },
+  highlightedHeading: { type: String, trim: true, maxlength: 200, default: '' },
+  content: { type: String, required: true, maxlength: 200_000 },
+  metaTitle: { type: String, trim: true, maxlength: 70, default: '' },
+  metaKeywords: { type: String, trim: true, maxlength: 500, default: '' },
+  metaDescription: { type: String, trim: true, maxlength: 170, default: '' },
+  canonicalTag: { type: String, trim: true, maxlength: 500, default: '' },
+  ogTitle: { type: String, trim: true, maxlength: 200, default: '' },
+  ogImage: { type: String, trim: true, maxlength: 2048, default: '' },
+  openGraphTags: { type: String, maxlength: 5000, default: '' },
+  schemaMarkup: { type: String, maxlength: 20_000, default: '' },
+  status: { type: String, enum: LOCATION_PAGE_STATUSES, default: 'DRAFT' as LocationPageStatus },
+  createdBy: { type: actorSnapshotSchema },
+  updatedBy: { type: actorSnapshotSchema },
+};
+
 const locationPageSchema = new Schema<ILocationPage>(
   {
     pageType: { type: String, enum: LOCATION_PAGE_TYPES, required: true },
@@ -76,26 +105,7 @@ const locationPageSchema = new Schema<ILocationPage>(
     menuName: { type: String, trim: true, maxlength: 120, default: '' },
     location: { type: String, required: true, trim: true, maxlength: 80 },
     slug: { type: String, required: true, trim: true, lowercase: true, maxlength: 160, unique: true },
-    heroEyebrow: { type: String, trim: true, maxlength: 80, default: '' },
-    title: { type: String, required: true, trim: true, maxlength: 200 },
-    highlight: { type: String, trim: true, maxlength: 100, default: '' },
-    shortDescription: { type: String, required: true, trim: true, maxlength: 700 },
-    features: { type: [featureSchema], default: [] },
-    heroImage: { type: String, trim: true, maxlength: 2048, default: '' },
-    heroImageAlt: { type: String, trim: true, maxlength: 200, default: '' },
-    highlightedHeading: { type: String, trim: true, maxlength: 200, default: '' },
-    content: { type: String, required: true, maxlength: 200_000 },
-    metaTitle: { type: String, trim: true, maxlength: 70, default: '' },
-    metaKeywords: { type: String, trim: true, maxlength: 500, default: '' },
-    metaDescription: { type: String, trim: true, maxlength: 170, default: '' },
-    canonicalTag: { type: String, trim: true, maxlength: 500, default: '' },
-    ogTitle: { type: String, trim: true, maxlength: 200, default: '' },
-    ogImage: { type: String, trim: true, maxlength: 2048, default: '' },
-    openGraphTags: { type: String, maxlength: 5000, default: '' },
-    schemaMarkup: { type: String, maxlength: 20_000, default: '' },
-    status: { type: String, enum: LOCATION_PAGE_STATUSES, default: 'DRAFT' },
-    createdBy: { type: actorSnapshotSchema },
-    updatedBy: { type: actorSnapshotSchema },
+    ...PAGE_CONTENT_PATHS,
   },
   { timestamps: true }
 );

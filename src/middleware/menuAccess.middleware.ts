@@ -42,6 +42,7 @@ const API_MENUS: { prefix: string; keys: string[] }[] = [
   { prefix: '/websites/city-calls/parallax', keys: ['Background Section::*'] },
   { prefix: '/websites/city-calls/blogs', keys: ['Blog Section::*'] },
   { prefix: '/websites/city-calls/location-pages', keys: ['Blog Section::*'] },
+  { prefix: '/websites/city-calls/sub-location-pages', keys: ['Blog Section::*'] },
   { prefix: '/websites/city-calls/seo', keys: ['SEO Section::SEO Manager'] },
   { prefix: '/websites/city-calls/social-links', keys: ['SEO Section::Social Media'] },
   { prefix: '/websites/city-calls/footer', keys: ['Website Section::Footer'] },
