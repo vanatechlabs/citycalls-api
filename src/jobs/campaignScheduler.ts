@@ -1,6 +1,7 @@
 import { processQueuedCampaignRecipients, queueDueScheduledCampaigns } from '../modules/marketing/campaigns.service';
 import { sendDuePushCampaigns } from '../modules/notifications/pushCampaigns.service';
 import { refreshFirebaseKeyIfStale } from '../modules/notifications/firebaseKey.service';
+import { planFestivalPushesIfDue } from '../modules/notifications/festivalAutopilot';
 
 let running = false;
 
@@ -12,6 +13,8 @@ export async function runCampaignSchedulerOnce(): Promise<void> {
     await processQueuedCampaignRecipients(100);
     // Picks up a Firebase key uploaded on another server copy (once a minute).
     await refreshFirebaseKeyIfStale().catch((error) => console.error('[firebase-key] refresh failed', error));
+    // Festival autopilot: puts the next festival days' pushes on the schedule.
+    await planFestivalPushesIfDue().catch((error) => console.error('[festival-autopilot] planning failed', error));
     // Admin push messages whose time has come (Admin → Notifications).
     await sendDuePushCampaigns();
   } catch (error) {

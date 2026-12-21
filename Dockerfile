@@ -12,5 +12,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/assets ./assets
+# Firebase key dropped in backend/secrets (git-ignored; see secrets/README.md).
+COPY --from=build /app/secrets ./secrets
 EXPOSE 4000
 CMD ["node", "dist/server.js"]

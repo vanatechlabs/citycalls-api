@@ -11,3 +11,6 @@ openapi/
 coverage/
 .DS_Store
 Thumbs.db
+# Firebase service-account key and other secret files (see secrets/README.md).
+secrets/*
+!secrets/README.md

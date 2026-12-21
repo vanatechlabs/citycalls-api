@@ -63,7 +63,8 @@ export const env = {
     openaiApiKey: process.env.OPENAI_API_KEY,
   },
   firebase: {
-    enabled: process.env.FIREBASE_ENABLED === 'true',
+    // On whenever a key is set; FIREBASE_ENABLED=false turns it off on purpose.
+    enabled: process.env.FIREBASE_ENABLED !== 'false',
     serviceAccountPath: process.env.FIREBASE_SERVICE_ACCOUNT_PATH,
     serviceAccountJson: process.env.FIREBASE_SERVICE_ACCOUNT_JSON,
     // The project both apps are registered in (google-services.json). Falls

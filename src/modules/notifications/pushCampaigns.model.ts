@@ -43,7 +43,13 @@ export interface IPushCampaign extends Document {
   // The first message of a daily series, and which send this one is (1, 2…).
   seriesId?: Types.ObjectId;
   occurrence?: number;
-  createdBy: Types.ObjectId;
+  // Festival autopilot (festivalAutopilot.ts): one per festival day and app,
+  // e.g. "festival:christmas-2026:2026-12-24:CUSTOMER". Unset = written by hand.
+  autoKey?: string;
+  festivalId?: string;
+  festivalDate?: string;
+  // Unset for autopilot messages.
+  createdBy?: Types.ObjectId;
   cancelledBy?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -76,7 +82,10 @@ const pushCampaignSchema = new Schema<IPushCampaign>(
     },
     seriesId: { type: Schema.Types.ObjectId, ref: 'PushCampaign' },
     occurrence: { type: Number, min: 1 },
-    createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    autoKey: { type: String },
+    festivalId: { type: String },
+    festivalDate: { type: String },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
     cancelledBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }
@@ -86,5 +95,8 @@ pushCampaignSchema.index({ status: 1, scheduledAt: 1 });
 pushCampaignSchema.index({ createdAt: -1 });
 // One copy per day of a series, even if two server copies finish a send at once.
 pushCampaignSchema.index({ seriesId: 1, occurrence: 1 }, { unique: true, partialFilterExpression: { seriesId: { $exists: true } } });
+// The autopilot plans each festival day once, even with two server copies.
+pushCampaignSchema.index({ autoKey: 1 }, { unique: true, partialFilterExpression: { autoKey: { $exists: true } } });
+pushCampaignSchema.index({ festivalId: 1, festivalDate: 1 });
 
 export const PushCampaignModel = model<IPushCampaign>('PushCampaign', pushCampaignSchema);

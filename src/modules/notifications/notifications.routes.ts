@@ -3,7 +3,7 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission, ScopedRequest } from '../../middleware/permission.middleware';
 import { ForbiddenError } from '../../lib/errors';
 import { validate } from '../../middleware/validate.middleware';
-import { listNotificationsQuerySchema, unreadCountQuerySchema, createPushCampaignSchema, listPushCampaignsQuerySchema, firebaseKeySchema } from './notifications.validation';
+import { listNotificationsQuerySchema, unreadCountQuerySchema, createPushCampaignSchema, listPushCampaignsQuerySchema, firebaseKeySchema, festivalAutopilotSchema } from './notifications.validation';
 import * as ctrl from './notifications.controller';
 
 const router = Router();
@@ -33,6 +33,9 @@ router.get('/push-campaigns/status', authMiddleware, requirePermission('marketin
 router.get('/push-campaigns/firebase-key', authMiddleware, requirePermission('marketing', 'view'), ctrl.firebaseKeyStatusHandler);
 router.put('/push-campaigns/firebase-key', authMiddleware, requireSuperAdminOnly, validate(firebaseKeySchema), ctrl.saveFirebaseKeyHandler);
 router.delete('/push-campaigns/firebase-key', authMiddleware, requireSuperAdminOnly, ctrl.removeFirebaseKeyHandler);
+// Festival autopilot: a daily push through every festival window, on its own.
+router.get('/push-campaigns/festivals', authMiddleware, requirePermission('marketing', 'view'), ctrl.festivalAutopilotHandler);
+router.put('/push-campaigns/festivals', authMiddleware, requirePermission('marketing', 'edit'), validate(festivalAutopilotSchema), ctrl.updateFestivalAutopilotHandler);
 router.get('/push-campaigns', authMiddleware, requirePermission('marketing', 'view'), validate(listPushCampaignsQuerySchema, 'query'), ctrl.listPushCampaignsHandler);
 router.post('/push-campaigns', authMiddleware, requirePermission('marketing', 'create'), validate(createPushCampaignSchema), ctrl.createPushCampaignHandler);
 router.post('/push-campaigns/:id/cancel', authMiddleware, requirePermission('marketing', 'edit'), ctrl.cancelPushCampaignHandler);

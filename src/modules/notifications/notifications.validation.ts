@@ -57,3 +57,14 @@ export const listPushCampaignsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   status: z.enum(PUSH_CAMPAIGN_STATUSES).optional(),
 });
+
+// Admin → Notifications → Festival autopilot.
+export const festivalAutopilotSchema = z.object({
+  enabled: z.boolean().optional(),
+  // Daytime only, so nobody gets a festival push at night.
+  sendTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Pick the time of day')
+    .refine((v) => v >= '07:00' && v <= '21:00', 'Pick a time between 7 AM and 9 PM')
+    .optional(),
+  fieldGreeting: z.boolean().optional(),
+  skip: z.object({ festivalId: z.string().trim().min(1).max(80), skipped: z.boolean() }).optional(),
+});

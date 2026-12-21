@@ -1,7 +1,7 @@
 import { cert, type ServiceAccount } from 'firebase-admin/app';
 import { FirebaseKeyModel } from './firebaseKey.model';
 import { openSecret, sealSecret } from '../../lib/secretBox';
-import { pushKeySource, setUploadedFirebaseKey } from '../../lib/pushAdapter';
+import { envKeyState, pushKeySource, serverKeyOrigin, setUploadedFirebaseKey } from '../../lib/pushAdapter';
 import { logActivity } from '../../lib/auditLog';
 import { ValidationError } from '../../lib/errors';
 import type { AccessTokenPayload } from '../../lib/jwt';
@@ -94,6 +94,10 @@ export async function getFirebaseKeyStatus() {
   return {
     ready: pushKeySource() !== null,
     source: pushKeySource(),
+    // Why the server's own key (env or backend/secrets) is (not) used: READY,
+    // NO_KEY, TURNED_OFF (FIREBASE_ENABLED=false), BAD_JSON or WRONG_PROJECT.
+    envKey: envKeyState(),
+    serverKey: serverKeyOrigin(),
     expectedProjectId: EXPECTED_FIREBASE_PROJECT,
     uploaded: doc?.sealedJson
       ? { projectId: doc.projectId, clientEmail: doc.clientEmail, savedAt: doc.savedAt, savedBy: savedBy?.name }

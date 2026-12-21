@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import * as notificationsService from './notifications.service';
 import * as pushCampaigns from './pushCampaigns.service';
 import * as firebaseKey from './firebaseKey.service';
+import * as autopilot from './festivalAutopilot';
 import { sendSuccess, paramAsString } from '../../lib/apiResponse';
 import { ScopedRequest } from '../../middleware/permission.middleware';
 import { UnauthorizedError } from '../../lib/errors';
@@ -112,6 +113,23 @@ export async function removeFirebaseKeyHandler(req: ScopedRequest, res: Response
   try {
     if (!req.user) throw new UnauthorizedError();
     sendSuccess(res, await firebaseKey.removeFirebaseKey(req.user), 'Firebase key removed');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function festivalAutopilotHandler(_req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    sendSuccess(res, await autopilot.getFestivalAutopilot(), 'Festival autopilot fetched');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateFestivalAutopilotHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    sendSuccess(res, await autopilot.updateFestivalAutopilot(req.body, req.user), 'Festival autopilot saved');
   } catch (err) {
     next(err);
   }

@@ -15,8 +15,10 @@ import { NotificationTemplateModel } from '../../src/modules/notifications/notif
 import { runCampaignSchedulerOnce } from '../../src/jobs/campaignScheduler';
 import { assertFileAllowed } from '../../src/lib/fileStorage';
 async function main() {
-  env.jwtAccessSecret = 'disposable-local-campaign-e2e-secret';
-  env.aisensy.enabled = true; env.aisensy.apiKey = 'fake-local-test-key';
+  // env is read-only for app code; this throwaway server rewires it on purpose.
+  const testEnv = env as unknown as { jwtAccessSecret: string; aisensy: { enabled: boolean; apiKey: string } };
+  testEnv.jwtAccessSecret = 'disposable-local-campaign-e2e-secret';
+  testEnv.aisensy.enabled = true; testEnv.aisensy.apiKey = 'fake-local-test-key';
   const providerCalls: unknown[] = [];
   global.fetch = (async (url: unknown, options: { body?: string }) => {
     if (url !== 'https://backend.aisensy.com/campaign/t1/api/v2') throw new Error('Unexpected external request in campaign test');

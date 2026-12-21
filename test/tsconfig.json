@@ -1,0 +1,14 @@
+{
+  // Editor-only project for the tests: the root tsconfig.json builds src/
+  // and leaves test/ out, so without this file VS Code reads the tests with
+  // no jest types ("Cannot find name 'jest'"). ts-jest still uses the root one.
+  // rootDir is the repo root: one test checks a form helper from admin-panel.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "noEmit": true,
+    "types": ["jest", "node"]
+  },
+  "include": ["./**/*.ts", "../src/**/*.ts"],
+  "exclude": []
+}
