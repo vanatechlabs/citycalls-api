@@ -1,11 +1,17 @@
 import { Document, Schema, Types, model } from 'mongoose';
 
-export const STORE_EFFECTS = ['snow', 'stars', 'fairyLights', 'confetti', 'tricolor', 'sparkles'] as const;
+export const STORE_EFFECTS = [
+  'snow', 'stars', 'fairyLights', 'confetti', 'tricolor', 'sparkles',
+  'petals', 'kites', 'crescent', 'fireworks', 'diyas', 'balloons', 'hearts', 'lanterns', 'gulal', 'garland',
+] as const;
 export type StoreEffect = (typeof STORE_EFFECTS)[number];
 
 // Built-in looks the app already knows; an admin theme starts from one of
 // them so any colour it leaves out still looks right.
-export const STORE_THEME_BASES = ['classic', 'clappro', 'higlow', 'christmas', 'newyear', 'republicday', 'independenceday', 'diwali', 'holi'] as const;
+export const STORE_THEME_BASES = [
+  'classic', 'clappro', 'higlow',
+  'christmas', 'newyear', 'sankranti', 'republicday', 'holi', 'eid', 'independenceday', 'rakhi', 'janmashtami', 'ganesh', 'onam', 'navratri', 'diwali',
+] as const;
 
 export const STORE_THEME_COLOR_KEYS = [
   'onHeader', 'accent', 'onAccent', 'surface', 'onSurface', 'tag', 'onTag',
