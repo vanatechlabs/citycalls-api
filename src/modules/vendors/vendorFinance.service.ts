@@ -8,6 +8,20 @@ import { buildPaginationMeta } from '../../lib/apiResponse';
 import { getNextNumber } from '../../lib/numbering';
 import { logActivity } from '../../lib/auditLog';
 import { AccessTokenPayload } from '../../lib/jwt';
+import { trigger } from '../../lib/notifications';
+import { UserModel } from '../users/users.model';
+
+const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+/** Tell the vendor owner (and their managers) about money movements. Never blocks the money flow. */
+async function notifyVendorOwners(vendorId: string, triggerKey: string, variables: Record<string, string>) {
+  try {
+    const owners = await UserModel.find({ vendorId, role: { $in: ['VENDOR_OWNER', 'VENDOR_MANAGER'] }, status: 'ACTIVE' }).select('_id').lean();
+    for (const o of owners) await trigger(triggerKey, { recipient: { userId: o._id.toString() }, variables });
+  } catch (error) {
+    console.error(`[vendorFinance] ${triggerKey} notify failed`, error);
+  }
+}
 
 interface CreateVendorInvoiceInput {
   vendorId: string;
@@ -18,8 +32,8 @@ interface CreateVendorInvoiceInput {
 }
 
 // Commission computed from the vendor's own configured commissionModel
-// (docs/09-database-architecture.md §2 "vendors" schema) — a flat rate for v1;
-// per-service commission tables are a documented extension point, not built yet.
+// (FIXED rate or SERVICE_WISE table). Commission is a vendor-only concept:
+// our own employees are salaried and never appear in vendor settlements.
 export async function createVendorInvoice(input: CreateVendorInvoiceInput, actor: AccessTokenPayload) {
   const vendor = await VendorModel.findById(input.vendorId);
   if (!vendor) throw new NotFoundError('Vendor not found');
@@ -88,7 +102,8 @@ export async function approveVendorInvoice(id: string, actor: AccessTokenPayload
   const approved = await VendorInvoiceModel.findOneAndUpdate({ _id: id, status: 'PENDING' }, { $set: { status: 'APPROVED' } }, { new: true });
   if (!approved) throw new ConflictError('Invoice state changed; refresh before approving', 'INVOICE_STATE_CHANGED');
   await logActivity({ entityType: 'VENDOR_INVOICE', entityId: id, user: actor, action: 'APPROVED', module: 'vendors' });
-  return invoice;
+  await notifyVendorOwners(approved.vendorId.toString(), 'VENDOR_INVOICE_APPROVED', { number: approved.number, amount: rupees(approved.amount) });
+  return approved;
 }
 
 interface CreatePayoutInput {
@@ -129,6 +144,7 @@ export async function markPayoutPaid(id: string, reference: string, actor: Acces
   if (!reference.trim()) throw new ConflictError('A payout reference is required', 'REFERENCE_REQUIRED');
   const session = await mongoose.startSession();
   let payout!: InstanceType<typeof VendorPayoutModel>;
+  let justPaid = false;
   try { await session.withTransaction(async () => {
     const live = await VendorPayoutModel.findById(id).session(session);
     if (!live) throw new NotFoundError('Vendor payout not found');
@@ -139,10 +155,12 @@ export async function markPayoutPaid(id: string, reference: string, actor: Acces
     if (eligible !== live.vendorInvoiceIds.length) throw new ConflictError('All payout invoices must still be approved', 'INVALID_PAYOUT_INVOICES');
     live.status = 'PAID'; live.paidAt = new Date(); live.reference = reference;
     await live.save({ session });
+    justPaid = true;
     await VendorInvoiceModel.updateMany({ _id: { $in: live.vendorInvoiceIds }, vendorId: live.vendorId, status: 'APPROVED' }, { $set: { status: 'PAID' } }, { session });
   }); } finally { await session.endSession(); }
 
   await logActivity({ entityType: 'VENDOR_PAYOUT', entityId: id, user: actor, action: 'PAID', module: 'vendors', reason: reference });
+  if (justPaid) await notifyVendorOwners(payout.vendorId.toString(), 'VENDOR_PAYOUT_PAID', { number: payout.number, amount: rupees(payout.amount), utr: reference });
   return payout;
 }
 

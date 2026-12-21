@@ -142,3 +142,12 @@ export async function createVendorTechnicianHandler(req: ScopedRequest, res: Res
     next(err);
   }
 }
+
+export async function vendorPerformanceHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    sendSuccess(res, await vendorService.getVendorPerformance(req.user), 'Vendor performance fetched');
+  } catch (err) {
+    next(err);
+  }
+}

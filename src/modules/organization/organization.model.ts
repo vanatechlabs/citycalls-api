@@ -22,6 +22,10 @@ export interface IBranch extends Document {
   // GST/billing details for financial documents — docs/16-pdf-and-financial-documents.md §3.
   registeredAddress?: { line1: string; city: string; state: string; pinCode: string };
   gstin?: string;
+  // Where field staff collect UPI payments at the door (QR on the invoice
+  // screen). Unset → the COLLECT_UPI_ID env fallback, or no QR at all.
+  upiId?: string;
+  upiPayeeName?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +53,8 @@ const branchSchema = new Schema<IBranch>(
     dailyCapacityPerSlot: { type: Number, default: 5, min: 1 },
     managerId: { type: Schema.Types.ObjectId, ref: 'User' },
     active: { type: Boolean, default: true },
+    upiId: { type: String, trim: true },
+    upiPayeeName: { type: String, trim: true },
     registeredAddress: {
       line1: { type: String },
       city: { type: String },

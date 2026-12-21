@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { COMPLETION_PROOF_TYPES } from './serviceVisits.model';
 
+// Name and price come from the PART master (lib/partCatalog.ts); anything
+// the app sends for them is ignored. Only the part and quantity are chosen.
 const partSchema = z.object({
-  partId: z.string().optional(),
-  name: z.string().min(1),
-  qty: z.number().positive(),
-  unitPrice: z.number().nonnegative(),
+  partId: z.string().min(1, 'Pick the part from the parts list'),
+  name: z.string().optional(),
+  qty: z.number().positive().max(999),
+  unitPrice: z.number().nonnegative().optional(),
 });
 
 export const updateInspectionSchema = z.object({

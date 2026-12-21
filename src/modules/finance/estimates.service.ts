@@ -17,7 +17,8 @@ import { logActivity } from '../../lib/auditLog';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { DataScope } from '../users/users.types';
 import { isCustomerRole, resolveOwnCustomerId } from '../../lib/ownCustomerScope';
-import { restrictToOwnJobs } from '../../lib/ownFieldScope';
+import { restrictToOwnJobs, isFieldRole } from '../../lib/ownFieldScope';
+import { priceFromCatalog, assertPartsAllowed } from '../../lib/partCatalog';
 
 interface LineItemInput {
   description: string;
@@ -53,6 +54,15 @@ export async function createEstimate(input: CreateEstimateInput, actor: AccessTo
     if (await InvoiceModel.exists({ serviceRequestId: input.serviceRequestId, status: { $ne: 'CANCELLED' } })) throw new ConflictError('Invoice already issued. Use a debit/credit note or a new request.', 'INVOICE_ALREADY_ISSUED');
     if (job && (['ESTIMATE_APPROVED', 'WORK_STARTED', 'WORK_IN_PROGRESS', 'ON_HOLD', 'PARTS_PENDING'].includes(job.status) || await EstimateModel.exists({ serviceRequestId: input.serviceRequestId, status: { $in: ['APPROVED', 'CONVERTED'] } }))) kind = 'ADDITIONAL';
     if (!job || job.customerId.toString() !== input.customerId || job.branchId?.toString() !== input.branchId) throw new ConflictError('Estimate must match the booked customer and branch', 'JOB_MISMATCH');
+  }
+  // Field staff quote parts at the office's catalog price; only office
+  // staff may write free-priced lines.
+  if (isFieldRole(actor.role)) {
+    const partLines = input.items.filter(item => item.partId);
+    if (partLines.length && input.serviceRequestId) assertPartsAllowed(await ServiceRequestModel.findById(input.serviceRequestId).select('bookingPrice').lean() as { bookingPrice?: { mode?: string } } | null);
+    const priced = await priceFromCatalog(partLines);
+    input.items = input.items.map(item => (item.partId ? priced[partLines.indexOf(item)] : item)) as LineItemInput[];
+    input.items = input.items.map(item => ({ ...item, partId: item.partId?.toString() }));
   }
   const { branchState, customerState } = await resolveGstStates(input.branchId, input.customerId);
   const totals = await computeDocumentTotals(input.items, input.discount ?? 0, branchState, customerState);

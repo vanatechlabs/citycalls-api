@@ -8,6 +8,7 @@ import { loadPermissionCache } from './lib/permissionCache';
 import { loadStatusEngineCache } from './lib/statusEngine';
 import { initRealtime } from './realtime';
 import { startEscalationCheckInterval } from './jobs/escalationCheck';
+import { startAcceptDeadlineInterval } from './lib/jobAcceptance';
 import { startHappyCallSchedulerInterval } from './jobs/happyCallScheduler';
 import { startCampaignSchedulerInterval } from './jobs/campaignScheduler';
 import { env } from './config/env';
@@ -36,6 +37,7 @@ async function main(): Promise<void> {
   const httpServer = http.createServer(app);
   initRealtime(httpServer);
   startEscalationCheckInterval();
+  startAcceptDeadlineInterval();
   startHappyCallSchedulerInterval();
   startCampaignSchedulerInterval();
   const financeRecovery = setInterval(() => { void runEstimateRecovery().catch(error => console.error('[finance-recovery]', error)); }, 30000);

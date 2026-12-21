@@ -126,6 +126,10 @@ export interface IServiceRequest extends Document {
   isReopen: boolean;
   originalServiceRequestId?: Types.ObjectId;
   sla: { dueAt?: Date; breachedAt?: Date };
+  /** Field assignee must accept by this time (lib/jobAcceptance). */
+  acceptDueAt?: Date;
+  /** Last time a field assignee turned the job down (or let it lapse). */
+  rejection?: { reason: string; at: Date; byUserId?: Types.ObjectId };
   createdBy: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -223,6 +227,12 @@ const serviceRequestSchema = new Schema<IServiceRequest>(
       dueAt: { type: Date },
       breachedAt: { type: Date },
     },
+    acceptDueAt: { type: Date },
+    rejection: {
+      reason: { type: String },
+      at: { type: Date },
+      byUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+    },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     completedAt: { type: Date },
     closedAt: { type: Date },
@@ -241,5 +251,6 @@ serviceRequestSchema.index({ customerId: 1, bookingAttemptId: 1 }, {
 });
 serviceRequestSchema.index({ isEscalated: 1, status: 1 });
 serviceRequestSchema.index({ 'sla.dueAt': 1, 'sla.breachedAt': 1 });
+serviceRequestSchema.index({ status: 1, acceptDueAt: 1 });
 
 export const ServiceRequestModel = model<IServiceRequest>('ServiceRequest', serviceRequestSchema);

@@ -150,3 +150,38 @@ export async function updateVendorTechnician(vendorId: string, technicianId: str
   if (!updated) throw new NotFoundError('Technician not found');
   return updated;
 }
+
+
+export interface VendorPerformance {
+  vendorId: string;
+  total: number;
+  active: number;
+  completed: number;
+  declined: number;
+  completedLast30: number;
+  lastJobAt?: Date;
+}
+
+/** Job counts per vendor for the admin directory (office staff only). */
+export async function getVendorPerformance(user: AccessTokenPayload): Promise<VendorPerformance[]> {
+  if (user.role.startsWith('VENDOR_')) throw new ForbiddenError('Only office staff can compare vendors');
+  const { ServiceRequestModel } = await import('../service-requests/serviceRequests.model');
+  const since = new Date(Date.now() - 30 * 86_400_000);
+  const done = ['PAID', 'CLOSED'];
+  const closed = [...done, 'CANCELLED', 'REASSIGNMENT_REQUIRED'];
+  const rows = await ServiceRequestModel.aggregate<VendorPerformance & { _id: Types.ObjectId }>([
+    { $match: { assigneeType: 'VENDOR', assigneeId: { $ne: null } } },
+    {
+      $group: {
+        _id: '$assigneeId',
+        total: { $sum: 1 },
+        active: { $sum: { $cond: [{ $in: ['$status', closed] }, 0, 1] } },
+        completed: { $sum: { $cond: [{ $in: ['$status', done] }, 1, 0] } },
+        declined: { $sum: { $cond: [{ $eq: ['$status', 'REASSIGNMENT_REQUIRED'] }, 1, 0] } },
+        completedLast30: { $sum: { $cond: [{ $and: [{ $in: ['$status', done] }, { $gte: ['$updatedAt', since] }] }, 1, 0] } },
+        lastJobAt: { $max: '$createdAt' },
+      },
+    },
+  ]);
+  return rows.map(({ _id, ...r }) => ({ ...r, vendorId: _id.toString() }));
+}

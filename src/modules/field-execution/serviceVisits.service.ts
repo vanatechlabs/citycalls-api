@@ -1,4 +1,5 @@
 import mongoose, { ClientSession } from 'mongoose';
+import { assertPartsAllowed, priceFromCatalog, listPartCatalog, partsAllowedFor } from '../../lib/partCatalog';
 import { ZodError } from 'zod';
 import { AppError } from '../../lib/errors';
 import { logActivity } from '../../lib/auditLog';
@@ -17,6 +18,7 @@ import { updateStatus, getServiceRequest, allowedNextStatuses } from '../service
 import { emitTechnicianLocationUpdated } from '../../realtime';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { ServiceRequestStatus } from '../service-requests/serviceRequests.model';
+import { recordAssigneeDecision } from '../../lib/jobAcceptance';
 
 export async function getVisitsForServiceRequest(serviceRequestId: string) {
   return ServiceVisitModel.find({ serviceRequestId }).sort({ visitNumber: 1 });
@@ -68,8 +70,11 @@ export async function updateInspection(serviceRequestId: string, technicianId: s
 }
 
 export async function addParts(serviceRequestId: string, technicianId: string, parts: IServiceVisit['parts'], session?: ClientSession) {
+  const job = await ServiceRequestModel.findById(serviceRequestId).select('bookingPrice').session(session ?? null).lean();
+  assertPartsAllowed(job as { bookingPrice?: { mode?: string } } | null);
+  const priced = await priceFromCatalog(parts);
   const visit = await getOrStartVisit(serviceRequestId, technicianId, session);
-  visit.parts.push(...parts);
+  visit.parts.push(...priced);
   await visit.save({ session });
   return visit;
 }
@@ -202,6 +207,7 @@ export async function processSyncBatch(serviceRequestId: string, actions: SyncAc
         const toStatus = action.payload.toStatus as ServiceRequestStatus;
         emitServiceRequestStatusChanged(serviceRequestId, { serviceRequestId, fromStatus: fromStatus!, toStatus });
         await logActivity({ entityType: 'SERVICE_REQUEST', entityId: serviceRequestId, user: actor, action: 'STATUS_CHANGED', module: 'service-requests', oldValue: { status: fromStatus }, newValue: { status: toStatus } }).catch(error => console.error('[sync] status audit failed', error));
+        await recordAssigneeDecision(serviceRequestId, fromStatus!, toStatus, actor, action.payload.reason as string | undefined).catch(error => console.error('[sync] decision record failed', error));
         const job = await ServiceRequestModel.findById(serviceRequestId);
         if (job) await trigger(`SERVICE_REQUEST_${toStatus}`, { recipient: { customerId: job.customerId.toString() }, variables: { serviceRequestId, number: job.number, status: toStatus } }).catch(error => console.error('[sync] status notification failed', error));
       }
@@ -245,4 +251,22 @@ export async function getVisit(id: string) {
 // direct-call convention as the sync batch can be reused if ever needed.
 export function generateIdempotencyKey(): string {
   return crypto.randomUUID();
+}
+
+/** Branch UPI for this job, falling back to the company-wide COLLECT_UPI_ID. */
+export async function getCollectUpi(serviceRequestId: string): Promise<{ upiId: string | null; payeeName: string }> {
+  const { ServiceRequestModel } = await import('../service-requests/serviceRequests.model');
+  const { BranchModel } = await import('../organization/organization.model');
+  const sr = await ServiceRequestModel.findById(serviceRequestId).select('branchId').lean();
+  const branch = sr?.branchId ? await BranchModel.findById(sr.branchId).select('upiId upiPayeeName name').lean() : null;
+  const upiId = branch?.upiId?.trim() || process.env.COLLECT_UPI_ID?.trim() || null;
+  const payeeName = (branch?.upiId ? branch?.upiPayeeName : undefined)?.trim() || process.env.COLLECT_UPI_NAME?.trim() || 'CityCalls';
+  return { upiId, payeeName };
+}
+
+/** Parts list for the field app, plus whether this job may take parts at all. */
+export async function getPartCatalogForJob(serviceRequestId: string) {
+  const job = await ServiceRequestModel.findById(serviceRequestId).select('bookingPrice').lean();
+  const allowed = partsAllowedFor(job as { bookingPrice?: { mode?: string } } | null);
+  return { allowed, parts: allowed ? await listPartCatalog() : [] };
 }

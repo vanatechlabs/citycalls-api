@@ -36,6 +36,7 @@ import { resolveVerticalServiceIds } from '../../lib/verticals';
 import { assertSlotAvailable } from '../appointment-slots/appointmentSlots.service';
 import { env } from '../../config/env';
 import { isWhatsAppEnabled } from '../../lib/whatsappAdapter';
+import { AWAITING_ACCEPT, acceptDueFrom, recordAssigneeDecision } from '../../lib/jobAcceptance';
 
 const ASSIGNEE_TYPE_TO_STATUS: Record<AssigneeType, ServiceRequestStatus> = {
   BRANCH: 'ASSIGNED_TO_BRANCH',
@@ -79,7 +80,18 @@ export async function listServiceRequests(params: ListParams, scope: DataScope, 
   if (params.assigneeId) filter.assigneeId = params.assigneeId;
   if (params.priority) filter.priority = params.priority;
   if (params.customerId) filter.customerId = params.customerId;
-  if (params.q) filter.number = { $regex: params.q, $options: 'i' };
+  const q = params.q?.trim().slice(0, 60);
+  if (q) {
+    // Booking number, customer name / mobile, or city. Escaped: the text is
+    // the user's, not a pattern.
+    const rx = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    const customers = await CustomerModel.find({ $or: [{ name: rx }, { 'contacts.mobile': rx }] }).select('_id').limit(200);
+    filter.$or = [
+      { number: rx },
+      { 'addressSnapshot.city': rx },
+      ...(customers.length ? [{ customerId: { $in: customers.map(c => c._id) } }] : []),
+    ];
+  }
   if (params.vertical) filter.serviceId = { $in: await resolveVerticalServiceIds(params.vertical) };
   if (scope === 'BRANCH') filter.branchId = user.branchId ?? null;
   if (scope === 'SUB_BRANCH') filter.subBranchId = user.subBranchId ?? null;
@@ -494,6 +506,7 @@ export async function updateStatus(id: string, toStatus: ServiceRequestStatus, a
   }
   const fromStatus = sr.status;
   sr.status = toStatus;
+  if ((AWAITING_ACCEPT as readonly string[]).includes(fromStatus)) sr.acceptDueAt = undefined;
   if (toStatus === 'SERVICE_COMPLETED') sr.completedAt = new Date();
   if (toStatus === 'CLOSED') sr.closedAt = new Date();
   await sr.save({ session });
@@ -509,6 +522,7 @@ export async function updateStatus(id: string, toStatus: ServiceRequestStatus, a
     newValue: { status: toStatus },
     reason: meta.reason,
   });
+  await recordAssigneeDecision(id, fromStatus, toStatus, actor, meta.reason);
 
   emitServiceRequestStatusChanged(id, { serviceRequestId: id, fromStatus, toStatus });
   await trigger(`SERVICE_REQUEST_${toStatus}`, {
@@ -673,6 +687,8 @@ export async function assignServiceRequest(id: string, input: AssignInput, actor
   sr.assigneeType = input.assigneeType;
   sr.assigneeId = input.assigneeId as never;
   sr.status = toStatus;
+  const acceptDueAt = (AWAITING_ACCEPT as readonly string[]).includes(toStatus) ? acceptDueFrom() : undefined;
+  sr.acceptDueAt = acceptDueAt;
   const history = {
     serviceRequestId: id,
     fromAssigneeType,
@@ -699,8 +715,9 @@ export async function assignServiceRequest(id: string, input: AssignInput, actor
               branchId: dispatch.branchId, assigneeType: input.assigneeType,
               assigneeId: input.assigneeId, status: toStatus,
               ...(dispatch.subBranchId ? { subBranchId: dispatch.subBranchId } : {}),
+              ...(acceptDueAt ? { acceptDueAt } : {}),
             },
-            $unset: { vendorTechnicianUserId: 1, gateAccess: 1, gateArrival: 1, ...(!dispatch.subBranchId ? { subBranchId: 1 } : {}) },
+            $unset: { vendorTechnicianUserId: 1, gateAccess: 1, gateArrival: 1, ...(!dispatch.subBranchId ? { subBranchId: 1 } : {}), ...(!acceptDueAt ? { acceptDueAt: 1 } : {}) },
           },
           { session },
         );

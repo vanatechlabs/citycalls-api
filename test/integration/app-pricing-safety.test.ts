@@ -342,11 +342,31 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     expect(indiaDayRange(new Date('2026-11-12T20:00:00Z')).start.toISOString()).toBe('2026-11-12T18:30:00.000Z');
   });
   it('applies concurrent offline retries only once', async () => {
-    const sr = await job();
-    const action = { idempotencyKey: 'parts-retry-1', clientTimestamp: new Date(), actionType: 'ADD_PARTS', payload: { parts: [{ name: 'Seal', qty: 1, unitPrice: 10 }] } };
+    const sr = await job(repair);
+    const seal = await MasterModel.create({ masterType: 'PART', key: 'SEAL', label: 'Seal' });
+    const action = { idempotencyKey: 'parts-retry-1', clientTimestamp: new Date(), actionType: 'ADD_PARTS', payload: { parts: [{ partId: seal.id, qty: 1 }] } };
     await Promise.all([processSyncBatch(sr.id, [action], admin), processSyncBatch(sr.id, [action], admin)]);
     expect((await ServiceVisitModel.findOne({ serviceRequestId: sr._id }))!.parts).toHaveLength(1);
     expect(await ServiceVisitModel.countDocuments()).toBe(1);
+  });
+  it('prices field parts from the parts list, ₹1 until the office sets a price', async () => {
+    const sr = await job(repair);
+    const seal = await MasterModel.create({ masterType: 'PART', key: 'SEAL', label: 'Seal' });
+    const pcb = await MasterModel.create({ masterType: 'PART', key: 'PCB', label: 'PCB Board', meta: { price: 1850 } });
+    const action = { idempotencyKey: 'parts-priced-1', clientTimestamp: new Date(), actionType: 'ADD_PARTS', payload: { parts: [{ partId: seal.id, name: 'Free text', qty: 2, unitPrice: 999 }, { partId: pcb.id, qty: 1, unitPrice: 1 }] } };
+    expect((await processSyncBatch(sr.id, [action], admin))[0].status).toBe('APPLIED');
+    const parts = (await ServiceVisitModel.findOne({ serviceRequestId: sr._id }))!.parts;
+    expect(parts.map(p => [p.name, p.qty, p.unitPrice])).toEqual([['Seal', 2, 1], ['PCB Board', 1, 1850]]);
+  });
+  it('refuses parts typed outside the list and parts on fixed-price bookings', async () => {
+    const repairJob = await job(repair);
+    const typed = { idempotencyKey: 'parts-typed-1', clientTimestamp: new Date(), actionType: 'ADD_PARTS', payload: { parts: [{ name: 'Seal', qty: 1, unitPrice: 10 }] } };
+    expect((await processSyncBatch(repairJob.id, [typed], admin))[0].status).toBe('REJECTED');
+    const fixedJob = await job();
+    const seal = await MasterModel.create({ masterType: 'PART', key: 'SEAL', label: 'Seal' });
+    const onFixed = { idempotencyKey: 'parts-fixed-1', clientTimestamp: new Date(), actionType: 'ADD_PARTS', payload: { parts: [{ partId: seal.id, qty: 1 }] } };
+    expect((await processSyncBatch(fixedJob.id, [onFixed], admin))[0].status).toBe('REJECTED');
+    expect(await ServiceVisitModel.countDocuments({ 'parts.0': { $exists: true } })).toBe(0);
   });
   it('converts an approved estimate and accepted proforma idempotently', async () => {
     const sr = await job(repair);

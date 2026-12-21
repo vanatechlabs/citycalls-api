@@ -4,6 +4,22 @@ import { NotificationChannel } from '../modules/notifications/notificationTempla
 export const serviceNotificationDefaults: Record<string, Array<{
   channel: NotificationChannel; bodyTemplate: string; variables: string[];
 }>> = {
+  JOB_REJECTED: [
+    { channel: 'IN_APP', bodyTemplate: 'Job {{number}} was turned down: {{reason}}. Please reassign it.', variables: ['number', 'reason'] },
+    { channel: 'PUSH', bodyTemplate: 'Job {{number}} was turned down: {{reason}}. Please reassign it.', variables: ['number', 'reason'] },
+  ],
+  JOB_NOT_ACCEPTED: [
+    { channel: 'IN_APP', bodyTemplate: 'Job {{number}} was not accepted within {{minutes}} minutes and is back for dispatch.', variables: ['number', 'minutes'] },
+    { channel: 'PUSH', bodyTemplate: 'Job {{number}} was not accepted within {{minutes}} minutes and is back for dispatch.', variables: ['number', 'minutes'] },
+  ],
+  VENDOR_INVOICE_APPROVED: [
+    { channel: 'IN_APP', bodyTemplate: 'Your invoice {{number}} was approved. You will receive {{amount}}.', variables: ['number', 'amount'] },
+    { channel: 'PUSH', bodyTemplate: 'Your invoice {{number}} was approved. You will receive {{amount}}.', variables: ['number', 'amount'] },
+  ],
+  VENDOR_PAYOUT_PAID: [
+    { channel: 'IN_APP', bodyTemplate: 'Payout {{number}} of {{amount}} has been sent. UTR {{utr}}.', variables: ['number', 'amount', 'utr'] },
+    { channel: 'PUSH', bodyTemplate: 'Payout {{number}} of {{amount}} has been sent. UTR {{utr}}.', variables: ['number', 'amount', 'utr'] },
+  ],
   SERVICE_REQUEST_CREATED: [
     { channel: 'WHATSAPP', bodyTemplate: 'Your service booking {{number}} has been received.', variables: ['firstName', 'serviceName', 'problem', 'slot', 'number'] },
     { channel: 'IN_APP', bodyTemplate: 'Your service booking {{number}} has been received.', variables: ['number'] },

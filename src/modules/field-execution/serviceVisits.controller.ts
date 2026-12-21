@@ -91,3 +91,27 @@ export async function syncBatchHandler(req: ScopedRequest, res: Response, next: 
     next(err);
   }
 }
+
+// UPI details for the QR a technician shows at the door. The QR encodes a
+// standard upi://pay link, so any UPI app can pay it; the money lands in the
+// branch (or company) account, never the technician's own.
+export async function collectUpiHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    const id = paramAsString(req.params.id);
+    await assertCanActOnServiceRequest(req, id);
+    const details = await visitService.getCollectUpi(id);
+    sendSuccess(res, details, 'UPI collect details fetched');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function partCatalogHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    const id = paramAsString(req.params.id);
+    await assertCanActOnServiceRequest(req, id);
+    sendSuccess(res, await visitService.getPartCatalogForJob(id), 'Parts list fetched');
+  } catch (err) {
+    next(err);
+  }
+}

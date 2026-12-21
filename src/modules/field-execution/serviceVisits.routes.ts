@@ -14,6 +14,8 @@ import * as ctrl from './serviceVisits.controller';
 const router = Router();
 
 router.get('/service-requests/:id/visits', authMiddleware, requirePermission('fieldExecution', 'view'), ctrl.listVisitsHandler);
+router.get('/service-requests/:id/parts-catalog', authMiddleware, requirePermission('fieldExecution', 'view'), ctrl.partCatalogHandler);
+router.get('/service-requests/:id/collect-upi', authMiddleware, requirePermission('fieldExecution', 'view'), ctrl.collectUpiHandler);
 router.patch('/service-requests/:id/visits/inspection', authMiddleware, requirePermission('fieldExecution', 'edit'), validate(updateInspectionSchema), ctrl.updateInspectionHandler);
 router.post('/service-requests/:id/visits/parts', authMiddleware, requirePermission('fieldExecution', 'edit'), validate(addPartsSchema), ctrl.addPartsHandler);
 router.patch('/service-requests/:id/visits/work', authMiddleware, requirePermission('fieldExecution', 'edit'), validate(updateWorkSchema), ctrl.updateWorkHandler);
