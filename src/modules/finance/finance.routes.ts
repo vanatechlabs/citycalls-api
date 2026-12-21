@@ -5,6 +5,7 @@ import { validate } from '../../middleware/validate.middleware';
 import {
   createEstimateSchema,
   shareDocumentSchema,
+  approveOnSiteSchema,
   createDirectInvoiceSchema,
   cancelInvoiceSchema,
   recordPaymentSchema,
@@ -22,6 +23,8 @@ router.post('/estimates', authMiddleware, requirePermission('finance', 'create')
 router.post('/estimates/:id/share', authMiddleware, requirePermission('finance', 'edit'), validate(shareDocumentSchema), ctrl.shareEstimateHandler);
 router.patch('/estimates/:id/approve', authMiddleware, requirePermission('finance', 'edit'), ctrl.approveEstimateHandler);
 router.patch('/estimates/:id/reject', authMiddleware, requirePermission('finance', 'edit'), ctrl.rejectEstimateHandler);
+// The customer signs on the technician's phone (no customer app needed).
+router.post('/estimates/:id/approve-on-site', authMiddleware, requirePermission('finance', 'create'), validate(approveOnSiteSchema), ctrl.approveEstimateOnSiteHandler);
 router.post('/estimates/:id/convert', authMiddleware, requirePermission('finance', 'edit'), ctrl.convertEstimateHandler);
 
 // Proforma Invoices

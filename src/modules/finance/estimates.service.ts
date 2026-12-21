@@ -6,19 +6,21 @@ import { assertFinanceAccess, assertFinanceStaff, financeFilter } from './financ
 import { EstimateModel } from './estimates.model';
 import { BranchModel } from '../organization/organization.model';
 import { CustomerModel } from '../customers/customers.model';
-import { NotFoundError, ConflictError } from '../../lib/errors';
+import { NotFoundError, ConflictError, ForbiddenError } from '../../lib/errors';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 import { getNextNumber, currentFinancialYear } from '../../lib/numbering';
 import { computeDocumentTotals } from '../../lib/financialTotals';
 import { assertValidTransition } from '../../lib/statusEngine';
 import { generateDocumentPdf } from '../../lib/pdfGenerator';
 import { trigger } from '../../lib/notifications';
+import { notifyJobAssignee } from '../../lib/jobNotifications';
 import { logActivity } from '../../lib/auditLog';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { DataScope } from '../users/users.types';
 import { isCustomerRole, resolveOwnCustomerId } from '../../lib/ownCustomerScope';
 import { restrictToOwnJobs, isFieldRole } from '../../lib/ownFieldScope';
 import { priceFromCatalog, assertPartsAllowed } from '../../lib/partCatalog';
+import { FileModel } from '../files/files.model';
 
 interface LineItemInput {
   description: string;
@@ -51,6 +53,7 @@ export async function createEstimate(input: CreateEstimateInput, actor: AccessTo
   assertFinanceStaff(actor);
   await assertFinanceAccess(input, actor);
   let kind: 'PRIMARY' | 'ADDITIONAL' = 'PRIMARY';
+  let bookingLines: LineItemInput[] = [];
   if (input.serviceRequestId) {
     const job = await ServiceRequestModel.findById(input.serviceRequestId);
     if (await InvoiceModel.exists({ serviceRequestId: input.serviceRequestId, status: { $ne: 'CANCELLED' } })) throw new ConflictError('Invoice already issued. Use a debit/credit note or a new request.', 'INVOICE_ALREADY_ISSUED');
@@ -62,6 +65,15 @@ export async function createEstimate(input: CreateEstimateInput, actor: AccessTo
     if (isFieldRole(actor.role) && job.bookingPrice && job.bookingPrice.mode !== 'ESTIMATE') {
       throw new ConflictError('This booking has a fixed price. Create the invoice and collect payment directly — no estimate needed.', 'ESTIMATE_NOT_NEEDED');
     }
+    // The repair's first estimate carries the service charge the customer
+    // booked at (per appliance), so the bill made from it includes it. The
+    // field app shows these lines but never sends them — they come from the
+    // booking, at the booked price, added here once.
+    if (isFieldRole(actor.role) && kind === 'PRIMARY' && job.bookingPrice?.mode === 'ESTIMATE') {
+      bookingLines = (job.bookingPrice.items ?? [])
+        .filter((i) => i.qty > 0 && i.unitPrice > 0)
+        .map((i) => ({ description: i.description, qty: i.qty, unitPrice: i.unitPrice, taxRateId: i.taxRateId }));
+    }
   }
   // Field staff quote parts at the office's catalog price; only office
   // staff may write free-priced lines.
@@ -72,6 +84,7 @@ export async function createEstimate(input: CreateEstimateInput, actor: AccessTo
     input.items = input.items.map(item => (item.partId ? priced[partLines.indexOf(item)] : item)) as LineItemInput[];
     input.items = input.items.map(item => ({ ...item, partId: item.partId?.toString() }));
   }
+  if (bookingLines.length) input.items = [...bookingLines, ...input.items];
   const { branchState, customerState } = await resolveGstStates(input.branchId, input.customerId);
   const totals = await computeDocumentTotals(input.items, input.discount ?? 0, branchState, customerState);
 
@@ -94,34 +107,11 @@ export async function createEstimate(input: CreateEstimateInput, actor: AccessTo
     validUntil: input.validUntil,
   });
 
-  // A partner vendor's estimate needs no office or customer-app approval:
-  // it is approved the moment they raise it (the customer agrees on site),
-  // so the job can go straight to work and billing.
-  const selfApprove = VENDOR_FIELD_ROLES.includes(actor.role);
-  if (selfApprove) {
-    estimate.status = 'APPROVED';
-    estimate.approvedBy = actor.sub as never;
-    estimate.approvedAt = new Date();
-    estimate.selfApproved = true;
-    estimate.sentVia = ['IN_APP'];
-  }
-
+  // Every field estimate now goes to the customer to approve — in the
+  // customer app, or on site with their signature (approveEstimateOnSite).
+  // No office step either way.
   await saveEstimateWithSync(estimate, actor);
   if (input.serviceRequestId) await ProformaInvoiceModel.updateMany({ serviceRequestId: input.serviceRequestId, status: { $in: ['DRAFT', 'SHARED', 'ACCEPTED'] } }, { $set: { status: 'CANCELLED' } });
-  if (selfApprove) {
-    try {
-      estimate.pdfUrl = await generateDocumentPdf('ESTIMATE', estimate._id.toString());
-      await estimate.save();
-    } catch (err) {
-      console.error('[estimate] pdf for self-approved estimate failed', err);
-    }
-    // Customer message goes out after the reply (trigger never throws here),
-    // so the technician's button doesn't wait on WhatsApp/SMS/email.
-    void trigger('ESTIMATE_CONFIRMED', {
-      recipient: { customerId: estimate.customerId.toString() },
-      variables: { estimateId: estimate._id.toString(), number: estimate.number, total: estimate.total },
-    });
-  }
   await logActivity({
     entityType: 'ESTIMATE',
     entityId: estimate._id.toString(),
@@ -182,8 +172,14 @@ export async function shareEstimate(id: string, channels: string[], actor: Acces
   if (estimate.status === 'SHARED') { await saveEstimateWithSync(estimate, actor); return estimate; }
   // Already approved on creation (vendor estimate) — nothing left to share.
   // Older app builds still call share right after creating; answer, don't fail.
-  if (estimate.selfApproved && ['APPROVED', 'CONVERTED'].includes(estimate.status)) return estimate;
-  assertValidTransition('ESTIMATE', estimate.status, 'SHARED', actor.role);
+  if (['APPROVED', 'CONVERTED'].includes(estimate.status)) return estimate;
+  // Vendor owners/managers raise estimates in the field too; the seeded
+  // table only lists VENDOR_TECHNICIAN, so they are checked here instead.
+  if (VENDOR_FIELD_ROLES.includes(actor.role)) {
+    if (estimate.status !== 'DRAFT') throw new ConflictError('Only a draft estimate can be sent to the customer', 'ESTIMATE_NOT_DRAFT');
+  } else {
+    assertValidTransition('ESTIMATE', estimate.status, 'SHARED', actor.role);
+  }
 
   estimate.pdfUrl = await generateDocumentPdf('ESTIMATE', id);
   estimate.status = 'SHARED';
@@ -194,7 +190,7 @@ export async function shareEstimate(id: string, channels: string[], actor: Acces
   // so the technician's button doesn't wait on WhatsApp/SMS/email.
   void trigger('ESTIMATE_SHARED', {
     recipient: { customerId: estimate.customerId.toString() },
-    variables: { estimateId: id, number: estimate.number, total: estimate.total },
+    variables: { estimateId: id, number: estimate.number, total: estimate.total, ...(estimate.serviceRequestId ? { serviceRequestId: estimate.serviceRequestId.toString() } : {}) },
   });
 
   return estimate;
@@ -207,12 +203,21 @@ export async function respondToEstimate(id: string, approve: boolean, actor: Acc
 
   const toStatus = approve ? 'APPROVED' : 'REJECTED';
   if (estimate.status === toStatus) { await saveEstimateWithSync(estimate, actor); return estimate; }
+  // Only the customer says yes to their own bill — in the customer app, or
+  // by signing on the technician's phone (approveEstimateOnSite). The office
+  // (super admin included) may withdraw an estimate but never approve one.
+  if (approve && !isCustomerRole(actor.role)) {
+    throw new ForbiddenError("Only the customer can approve an estimate — in the CityCalls app, or by signing on the technician's phone.");
+  }
   assertValidTransition('ESTIMATE', estimate.status, toStatus, actor.role);
 
   estimate.status = toStatus;
   if (approve) {
     estimate.approvedBy = actor.sub as never;
     estimate.approvedAt = new Date();
+    estimate.approvedVia = isCustomerRole(actor.role) ? 'CUSTOMER_APP' : 'OFFICE';
+  } else {
+    estimate.rejectedAt = new Date();
   }
   await saveEstimateWithSync(estimate, actor);
 
@@ -224,7 +229,45 @@ export async function respondToEstimate(id: string, approve: boolean, actor: Acc
     module: 'finance',
   });
 
+  // The technician waiting on site hears the answer straight away.
+  if (estimate.serviceRequestId) {
+    void notifyJobAssignee(estimate.serviceRequestId.toString(), approve ? 'JOB_ESTIMATE_APPROVED' : 'JOB_ESTIMATE_DECLINED', {
+      estimateNumber: estimate.number, total: estimate.total,
+    }, { exceptUserId: actor.sub });
+  }
 
+  return estimate;
+}
+
+/**
+ * The customer approves on the technician's phone with their signature —
+ * for customers without the app. The signature must already be uploaded
+ * against this job (category SIGNATURE); field staff can only do this on
+ * jobs they can see (assertFinanceAccess).
+ */
+export async function approveEstimateOnSite(id: string, signatureUrl: string, actor: AccessTokenPayload) {
+  const estimate = await EstimateModel.findById(id);
+  if (!estimate) throw new NotFoundError('Estimate not found');
+  if (!isFieldRole(actor.role)) throw new ConflictError('On-site approval is for the technician at the job', 'ON_SITE_ONLY');
+  await assertFinanceAccess(estimate, actor);
+  if (estimate.status === 'APPROVED' || estimate.status === 'CONVERTED') return estimate;
+  if (!['DRAFT', 'SHARED'].includes(estimate.status)) throw new ConflictError(`This estimate is ${estimate.status.toLowerCase()} — make a new one`, 'ESTIMATE_NOT_OPEN');
+  if (!estimate.serviceRequestId) throw new ConflictError('This estimate is not linked to a job', 'ESTIMATE_NO_JOB');
+  const signed = await FileModel.exists({ entityType: 'SERVICE_REQUEST', entityId: estimate.serviceRequestId.toString(), category: 'SIGNATURE', url: signatureUrl, deletedAt: { $exists: false } });
+  if (!signed) throw new ConflictError("Upload the customer's signature for this job first", 'SIGNATURE_REQUIRED');
+
+  estimate.status = 'APPROVED';
+  estimate.approvedBy = actor.sub as never;
+  estimate.approvedAt = new Date();
+  estimate.approvedVia = 'ON_SITE_SIGNATURE';
+  estimate.approvalSignatureUrl = signatureUrl;
+  if (!estimate.pdfUrl) estimate.pdfUrl = await generateDocumentPdf('ESTIMATE', id);
+  await saveEstimateWithSync(estimate, actor);
+  await logActivity({ entityType: 'ESTIMATE', entityId: id, user: actor, action: 'APPROVED_ON_SITE', module: 'finance', newValue: { signatureUrl } });
+  void trigger('ESTIMATE_CONFIRMED', {
+    recipient: { customerId: estimate.customerId.toString() },
+    variables: { estimateId: id, number: estimate.number, total: estimate.total, ...(estimate.serviceRequestId ? { serviceRequestId: estimate.serviceRequestId.toString() } : {}) },
+  });
   return estimate;
 }
 

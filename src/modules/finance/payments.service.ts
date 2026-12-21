@@ -8,6 +8,7 @@ import { NotFoundError, ConflictError } from '../../lib/errors';
 import { getNextNumber, currentFinancialYear } from '../../lib/numbering';
 import { generateDocumentPdf } from '../../lib/pdfGenerator';
 import { trigger } from '../../lib/notifications';
+import { notifyJobAssignee } from '../../lib/jobNotifications';
 import { logActivity } from '../../lib/auditLog';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { updateStatus as updateServiceRequestStatus } from '../service-requests/serviceRequests.service';
@@ -93,8 +94,12 @@ async function recordCollection(invoiceId: string, input: RecordPaymentInput, ac
   // so the technician's button doesn't wait on WhatsApp/SMS/email.
   void trigger('PAYMENT_RECEIVED', {
     recipient: { customerId: invoice.customerId.toString() },
-    variables: { invoiceId, receiptNumber: number, amount: input.amount },
+    variables: { invoiceId, receiptNumber: number, amount: input.amount, ...(invoice.serviceRequestId ? { serviceRequestId: invoice.serviceRequestId.toString() } : {}) },
   });
+  // Paid online or at the office: the technician learns the bill is settled.
+  if (invoice.serviceRequestId) {
+    void notifyJobAssignee(invoice.serviceRequestId.toString(), 'JOB_PAYMENT_RECEIVED', { amount: input.amount }, { exceptUserId: actor.sub });
+  }
 
   // The invoice, receipt and eligible job status were committed together.
   if (statusChange) emitServiceRequestStatusChanged(statusChange.serviceRequestId, statusChange);

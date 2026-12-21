@@ -1,4 +1,5 @@
 import { processQueuedCampaignRecipients, queueDueScheduledCampaigns } from '../modules/marketing/campaigns.service';
+import { sendDuePushCampaigns } from '../modules/notifications/pushCampaigns.service';
 
 let running = false;
 
@@ -8,6 +9,8 @@ export async function runCampaignSchedulerOnce(): Promise<void> {
   try {
     await queueDueScheduledCampaigns();
     await processQueuedCampaignRecipients(100);
+    // Admin push messages whose time has come (Admin → Notifications).
+    await sendDuePushCampaigns();
   } catch (error) {
     console.error('[campaign-scheduler] cycle failed', error);
   } finally {

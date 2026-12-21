@@ -77,6 +77,16 @@ export async function approveEstimateHandler(req: ScopedRequest, res: Response, 
   }
 }
 
+export async function approveEstimateOnSiteHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    const estimate = await estimatesService.approveEstimateOnSite(paramAsString(req.params.id), req.body.signatureUrl, req.user);
+    sendSuccess(res, estimate, 'Estimate approved with the customer\'s signature');
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function rejectEstimateHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     if (!req.user) throw new UnauthorizedError();

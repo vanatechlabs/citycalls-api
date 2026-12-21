@@ -22,6 +22,8 @@ import { addBusinessMinutes } from '../../lib/businessCalendar';
 import { resolvePolicy } from '../../lib/policyResolver';
 import { logActivity } from '../../lib/auditLog';
 import { trigger } from '../../lib/notifications';
+import { notifyJobAssignee } from '../../lib/jobNotifications';
+import { isCustomerRole } from '../../lib/ownCustomerScope';
 import { saveFieldLocation } from '../vendor-app/vendorApp.service';
 import { addressPoint, distanceMeters } from '../../lib/geoDistance';
 import { emitServiceRequestStatusChanged, emitServiceRequestAssigned, emitTechnicianLocationUpdated } from '../../realtime';
@@ -538,6 +540,9 @@ export async function updateStatus(id: string, toStatus: ServiceRequestStatus, a
       variables: { serviceRequestId: id, number: sr.number, status: toStatus },
     });
   }
+  if (fromStatus === 'CUSTOMER_CONFIRMATION_PENDING' && isCustomerRole(actor.role)) {
+    void notifyJobAssignee(id, 'JOB_CUSTOMER_CONFIRMED');
+  }
 
   return sr;
 }
@@ -593,8 +598,12 @@ export async function rescheduleServiceRequest(id: string, input: RescheduleInpu
   // so the technician's button doesn't wait on WhatsApp/SMS/email.
   void trigger('SERVICE_REQUEST_RESCHEDULED', {
     recipient: { customerId: sr.customerId.toString() },
-    variables: { serviceRequestId: id, status: 'RESCHEDULED' },
+    variables: { serviceRequestId: id, number: sr.number, status: 'RESCHEDULED' },
   });
+  void notifyJobAssignee(id, 'JOB_RESCHEDULED', {
+    date: new Date(input.scheduledDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }),
+    slot: input.scheduledSlot ?? 'any time',
+  }, { exceptUserId: actor.sub });
 
   return sr;
 }
@@ -742,6 +751,13 @@ export async function assignServiceRequest(id: string, input: AssignInput, actor
   }
 
   emitServiceRequestAssigned(id, { serviceRequestId: id, assigneeType: input.assigneeType, assigneeId: input.assigneeId });
+  // The customer hears once a real person (technician or partner) has it.
+  if (input.assigneeType === 'EMPLOYEE' || input.assigneeType === 'VENDOR') {
+    void trigger('SERVICE_REQUEST_TECHNICIAN_ASSIGNED', {
+      recipient: { customerId: sr.customerId.toString() },
+      variables: { serviceRequestId: id, number: sr.number },
+    });
+  }
   // A TEAM job is a pool: its employee members, its lead and the owners/
   // managers of its partner vendors all hear about it, on Push + In-app.
   // (VENDOR assignees are told once, below — this used to notify them twice.)
@@ -819,6 +835,12 @@ export async function cancelServiceRequest(id: string, reason: string, actor: Ac
   });
 
   emitServiceRequestStatusChanged(id, { serviceRequestId: id, fromStatus, toStatus: 'CANCELLED' });
+  // Customer and technician both hear about it, after the reply.
+  void trigger('SERVICE_REQUEST_CANCELLED', {
+    recipient: { customerId: sr.customerId.toString() },
+    variables: { serviceRequestId: id, number: sr.number, status: 'CANCELLED' },
+  });
+  void notifyJobAssignee(id, 'JOB_CANCELLED', { reason: reason ? `Reason: ${reason}` : '' }, { exceptUserId: actor.sub });
   return sr;
 }
 

@@ -42,6 +42,7 @@ interface ResolvedContact {
   // Set when fcmTokens came from the User document (vendor staff).
   userTokensId?: string;
   fcmTokens?: string[];
+  audience: 'CUSTOMER' | 'STAFF' | 'VENDOR';
 }
 
 async function resolveContact(recipient: TriggerRecipient): Promise<ResolvedContact> {
@@ -50,6 +51,7 @@ async function resolveContact(recipient: TriggerRecipient): Promise<ResolvedCont
     mobile: recipient.mobile,
     email: recipient.email,
     customerId: recipient.customerId,
+    audience: 'STAFF',
   };
 
   if (recipient.userId && (!resolved.mobile || !resolved.email)) {
@@ -89,7 +91,7 @@ async function resolveContact(recipient: TriggerRecipient): Promise<ResolvedCont
     }
   }
 
-  if (!resolved.fcmTokens && resolved.userId) {
+  if (!resolved.fcmTokens && resolved.userId && !resolved.customerId) {
     const employee = await EmployeeModel.findOne({ userId: resolved.userId }).lean();
     if (employee) {
       resolved.employeeId = employee._id.toString();
@@ -107,6 +109,7 @@ async function resolveContact(recipient: TriggerRecipient): Promise<ResolvedCont
     }
   }
 
+  resolved.audience = resolved.customerId ? 'CUSTOMER' : resolved.userTokensId ? 'VENDOR' : 'STAFF';
   return resolved;
 }
 export async function trigger(triggerKey: string, context: TriggerContext, options?: { requireWhatsApp?: boolean }): Promise<void> {
@@ -128,6 +131,9 @@ export async function trigger(triggerKey: string, context: TriggerContext, optio
 
     for (const template of templates) {
       if (context.channels && !context.channels.includes(template.channel)) continue;
+      // A login/completion code never goes to an in-app list or socket —
+      // whoever is signed in on that user (an admin's own panel) would see it.
+      if (template.channel === 'IN_APP' && isOtpTrigger(triggerKey)) continue;
       await deliverOne(template.channel, template._id.toString(), triggerKey, contact, template, context.variables);
     }
   } catch (err) {
@@ -152,6 +158,7 @@ async function deliverOne(
     triggerKey,
     channel,
     recipientUserId: contact.userId,
+    audience: contact.audience,
     recipientMobile: contact.mobile,
     recipientEmail: contact.email,
     subject,

@@ -19,6 +19,10 @@ export const createEstimateSchema = z.object({
   validUntil: z.coerce.date().optional(),
 });
 
+export const approveOnSiteSchema = z.object({
+  signatureUrl: z.string().trim().min(1, "Take the customer's signature first").max(1000),
+});
+
 export const shareDocumentSchema = z.object({
   channels: z.array(z.enum(['EMAIL', 'WHATSAPP', 'IN_APP'])).min(1),
 });

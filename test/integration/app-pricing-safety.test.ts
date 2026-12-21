@@ -20,7 +20,8 @@ import { completeVisit, processSyncBatch } from '../../src/modules/field-executi
 import { getProformaInvoice, acceptProformaInvoice, listProformaInvoices } from '../../src/modules/finance/proformaInvoices.service';
 import { recordPayment } from '../../src/modules/finance/payments.service';
 import { createDirectInvoice } from '../../src/modules/finance/invoices.service';
-import { getEstimate, createEstimate, shareEstimate } from '../../src/modules/finance/estimates.service';
+import { getEstimate, createEstimate, shareEstimate, respondToEstimate, approveEstimateOnSite } from '../../src/modules/finance/estimates.service';
+import { FileModel } from '../../src/modules/files/files.model';
 import { EstimateModel } from '../../src/modules/finance/estimates.model';
 import { AccessTokenPayload, signAccessToken } from '../../src/lib/jwt';
 import { assertSlotAvailable, getAppointmentSlots } from '../../src/modules/appointment-slots/appointmentSlots.service';
@@ -167,6 +168,24 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     expect(slots.find(slot => slot.key === 'OPEN')?.available).toBe(true);
     await expect(assertSlotAvailable(branch.id, date, 'Early')).rejects.toThrow('working hours');
     await expect(assertSlotAvailable(branch.id, date, 'Open')).resolves.toBeUndefined();
+  });
+  it('cuts booking slots from the branch hours when a slot length is set, or when no master slot fits', async () => {
+    const date = new Date(Date.now() + 3 * 86400000);
+    const day = new Date(indiaDay(date) + 'T12:00:00Z').getUTCDay();
+    branch.workingHours = [{ day, openTime: '10:00', closeTime: '17:00', closed: false }];
+    await branch.save();
+    // A plain "Morning" with no times can't be matched to the hours.
+    await MasterModel.create({ masterType: 'APPOINTMENT_SLOT', key: 'MORNING', label: 'Morning', active: true });
+    let { slots } = await getAppointmentSlots(branch.id, date);
+    expect(slots.map(slot => slot.label)).toEqual(['10:00 AM – 12:00 PM', '12:00 PM – 2:00 PM', '2:00 PM – 4:00 PM', '4:00 PM – 5:00 PM']);
+    expect(slots.every(slot => slot.available)).toBe(true);
+
+    branch.slotMinutes = 180;
+    await branch.save();
+    ({ slots } = await getAppointmentSlots(branch.id, date));
+    expect(slots.map(slot => slot.label)).toEqual(['10:00 AM – 1:00 PM', '1:00 PM – 4:00 PM', '4:00 PM – 5:00 PM']);
+    await expect(assertSlotAvailable(branch.id, date, '1:00 PM – 4:00 PM')).resolves.toBeUndefined();
+    await expect(assertSlotAvailable(branch.id, date, 'Morning')).rejects.toThrow('available appointment slot');
   });
 
   it('prevents concurrent bookings from taking the last slot twice', async () => {
@@ -402,7 +421,7 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     await expect(approveVendorInvoice(inv.id, admin)).rejects.toThrow('Only pending');
     await expect(markPayoutPaid(payout.id, 'DIFFERENT', admin)).rejects.toThrow('another reference');
   });
-  it('approves a vendor estimate on creation and bills it straight to an invoice', async () => {
+  it('sends a vendor estimate to the customer with the booked service charge, and only the customer approves it', async () => {
     const vendor = await VendorModel.create({ companyName: 'Field Partner' });
     const owner: AccessTokenPayload = { sub: new Types.ObjectId().toString(), role: 'VENDOR_OWNER', vendorId: vendor.id };
     await UserModel.create({ _id: owner.sub, name: 'Owner', mobile: '9000000200', passwordHash: 'unused', role: 'VENDOR_OWNER', vendorId: vendor._id, status: 'ACTIVE' });
@@ -410,18 +429,37 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     const staleBill = await ProformaInvoiceModel.create({ number: 'OLD-BILL', customerId: customer._id, branchId: branch._id, serviceRequestId: sr._id, financialYear: '2026-27', items: [{ description: 'Old', qty: 1, unitPrice: 10, lineTotal: 10 }], subtotal: 10, total: 10, status: 'SHARED' });
 
     const estimate = await createEstimate({ customerId: customer.id, branchId: branch.id, serviceRequestId: sr.id, items: [{ description: 'Compressor labour', qty: 1, unitPrice: 400 }] }, owner);
-    expect(estimate).toMatchObject({ status: 'APPROVED', selfApproved: true, pdfUrl: '/receipt.pdf' });
-    expect(estimate.approvedBy?.toString()).toBe(owner.sub);
+    // Not approved by anyone yet, and it carries the booked service charge.
+    expect(estimate.status).toBe('DRAFT');
+    expect(estimate.selfApproved).toBeFalsy();
+    expect(estimate.items.map(i => i.description)).toEqual(['Service charge', 'Compressor labour']);
+    expect(estimate.items[0].unitPrice).toBe(100);
+    expect((await ProformaInvoiceModel.findById(staleBill._id))!.status).toBe('CANCELLED');
+
+    const shared = await shareEstimate(estimate.id, ['WHATSAPP'], owner);
+    expect(shared.status).toBe('SHARED');
+    expect((await ServiceRequestModel.findById(sr.id))!.status).toBe('AWAITING_CUSTOMER_APPROVAL');
+
+    // The office — super admin included — can't say yes for the customer.
+    await expect(respondToEstimate(estimate.id, true, admin)).rejects.toThrow('Only the customer');
+    // On site: needs the customer's signature uploaded against this job.
+    await expect(approveEstimateOnSite(estimate.id, 'https://files/sig.png', owner)).rejects.toThrow('signature');
+    await FileModel.create({ category: 'SIGNATURE', entityType: 'SERVICE_REQUEST', entityId: sr._id, provider: 'LOCAL', key: 'sig', url: 'https://files/sig.png', mimeType: 'image/png', sizeBytes: 10, uploadedBy: owner.sub });
+    const approved = await approveEstimateOnSite(estimate.id, 'https://files/sig.png', owner);
+    expect(approved).toMatchObject({ status: 'APPROVED', approvedVia: 'ON_SITE_SIGNATURE', approvalSignatureUrl: 'https://files/sig.png' });
     expect((await ServiceRequestModel.findById(sr.id))!.status).toBe('ESTIMATE_APPROVED');
-    // An older app build still calls share right after: answered, not refused.
-    expect((await shareEstimate(estimate.id, ['WHATSAPP'], owner)).status).toBe('APPROVED');
-    // Work can start without anyone else approving.
     await updateStatus(sr.id, 'WORK_STARTED', owner);
 
     const bill = await createDirectInvoice({ customerId: customer.id, branchId: branch.id, serviceRequestId: sr.id, items: [{ description: 'Approved estimate', qty: 1, unitPrice: 1 }] }, owner);
-    expect(bill.total).toBe(estimate.total);
-    expect(bill.items[0].description).toContain('Compressor labour');
-    expect((await ProformaInvoiceModel.findById(staleBill._id))!.status).toBe('CANCELLED');
+    expect(bill.total).toBe(approved.total);
+    expect(bill.items.map(i => i.description).join(' ')).toContain('Service charge');
+  });
+  it('lets the customer approve a shared estimate in their app', async () => {
+    const sr = await job(repair, { status: 'INSPECTION_COMPLETED' });
+    const estimate = await createEstimate({ customerId: customer.id, branchId: branch.id, serviceRequestId: sr.id, items: [{ description: 'Gas refill', qty: 1, unitPrice: 900 }] }, admin);
+    await shareEstimate(estimate.id, ['WHATSAPP'], admin);
+    const approved = await respondToEstimate(estimate.id, true, customerActor);
+    expect(approved).toMatchObject({ status: 'APPROVED', approvedVia: 'CUSTOMER_APP' });
   });
   it('keeps estimates off fixed-price bookings for field staff', async () => {
     const vendor = await VendorModel.create({ companyName: 'Field Partner' });

@@ -39,11 +39,15 @@ export async function getBranch(id: string) {
 }
 
 export async function createBranch(data: Record<string, unknown>) {
-  return BranchModel.create(data);
+  const { slotMinutes, ...rest } = data;
+  return BranchModel.create(slotMinutes == null ? rest : { ...rest, slotMinutes });
 }
 
 export async function updateBranch(id: string, data: Record<string, unknown>) {
-  const branch = await BranchModel.findByIdAndUpdate(id, data, { new: true, runValidators: true });
+  // slotMinutes: null switches the branch back to the Masters slot list.
+  const { slotMinutes, ...rest } = data;
+  const update = slotMinutes === null ? { ...rest, $unset: { slotMinutes: 1 } } : slotMinutes === undefined ? rest : { ...rest, slotMinutes };
+  const branch = await BranchModel.findByIdAndUpdate(id, update, { new: true, runValidators: true });
   if (!branch) throw new NotFoundError('Branch not found');
   return branch;
 }

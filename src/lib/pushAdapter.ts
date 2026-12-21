@@ -29,6 +29,8 @@ export interface SendPushInput {
   title: string;
   body: string;
   data?: Record<string, string>;
+  // Public https image shown in the expanded notification (admin broadcasts).
+  imageUrl?: string;
 }
 
 export interface SendPushResult {
@@ -45,18 +47,27 @@ export async function sendPush(input: SendPushInput): Promise<SendPushResult> {
     return { successCount: 0, failureCount: 0, invalidTokens: [] };
   }
 
-  const response = await getMessaging(getApp()).sendEachForMulticast({
-    tokens: input.tokens,
-    notification: { title: input.title, body: input.body },
-    data: input.data,
-  });
-
-  const invalidTokens: string[] = [];
-  response.responses.forEach((r: { success: boolean; error?: { code?: string } }, i: number) => {
-    if (!r.success && (r.error?.code === 'messaging/invalid-registration-token' || r.error?.code === 'messaging/registration-token-not-registered')) {
-      invalidTokens.push(input.tokens[i]);
-    }
-  });
-
-  return { successCount: response.successCount, failureCount: response.failureCount, invalidTokens };
+  // FCM takes at most 500 tokens per multicast call.
+  const result: SendPushResult = { successCount: 0, failureCount: 0, invalidTokens: [] };
+  for (let start = 0; start < input.tokens.length; start += 500) {
+    const tokens = input.tokens.slice(start, start + 500);
+    const response = await getMessaging(getApp()).sendEachForMulticast({
+      tokens,
+      notification: { title: input.title, body: input.body, ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}) },
+      data: input.data,
+      android: {
+        priority: 'high',
+        ...(input.imageUrl ? { notification: { imageUrl: input.imageUrl } } : {}),
+      },
+      ...(input.imageUrl ? { apns: { payload: { aps: { 'mutable-content': 1 } }, fcmOptions: { imageUrl: input.imageUrl } } } : {}),
+    });
+    result.successCount += response.successCount;
+    result.failureCount += response.failureCount;
+    response.responses.forEach((r: { success: boolean; error?: { code?: string } }, i: number) => {
+      if (!r.success && (r.error?.code === 'messaging/invalid-registration-token' || r.error?.code === 'messaging/registration-token-not-registered')) {
+        result.invalidTokens.push(tokens[i]);
+      }
+    });
+  }
+  return result;
 }

@@ -35,6 +35,7 @@ export const createBranchSchema = z.object({
   upiPayeeName: z.string().trim().max(60).optional(),
   holidays: z.array(z.coerce.date()).default([]),
   dailyCapacityPerSlot: z.number().int().min(1).default(5),
+  slotMinutes: z.number().int().min(30).max(480).nullable().optional(),
   active: z.boolean().optional(),
 });
 
@@ -62,6 +63,7 @@ export const updateBranchSchema = z.object({
   upiPayeeName: z.string().trim().max(60).optional(),
   holidays: z.array(z.coerce.date()).optional(),
   dailyCapacityPerSlot: z.number().int().min(1).optional(),
+  slotMinutes: z.number().int().min(30).max(480).nullable().optional(),
   active: z.boolean().optional(),
 });
 

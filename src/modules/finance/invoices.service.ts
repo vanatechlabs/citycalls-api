@@ -213,7 +213,7 @@ export async function shareInvoice(id: string, channels: string[], actor: Access
   // so the technician's button doesn't wait on WhatsApp/SMS/email.
   void trigger('INVOICE_GENERATED', {
     recipient: { customerId: invoice.customerId.toString() },
-    variables: { invoiceId: id, number: invoice.number, total: invoice.total },
+    variables: { invoiceId: id, number: invoice.number, total: invoice.total, ...(invoice.serviceRequestId ? { serviceRequestId: invoice.serviceRequestId.toString() } : {}) },
   });
 
   return invoice;

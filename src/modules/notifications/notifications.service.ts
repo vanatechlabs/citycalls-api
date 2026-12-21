@@ -1,4 +1,4 @@
-import { NotificationModel, NotificationTemplateModel } from './notificationTemplates.model';
+import { NotificationModel, NotificationTemplateModel, NotificationAudience } from './notificationTemplates.model';
 import { NotFoundError, ForbiddenError } from '../../lib/errors';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 
@@ -8,10 +8,41 @@ interface ListParams {
   channel?: string;
   status?: string;
   unreadOnly?: boolean;
+  audience?: NotificationAudience;
+}
+
+// Customer-side triggers, for records saved before `audience` existed.
+const CUSTOMER_TRIGGERS = [
+  'OTP_LOGIN', 'SERVICE_COMPLETION_OTP', 'ESTIMATE_SHARED', 'ESTIMATE_CONFIRMED', 'INVOICE_GENERATED',
+  'PAYMENT_RECEIVED', 'PROFORMA_INVOICE_SHARED', 'GATE_INVITE_SHARED', 'GATE_INVITE_CLEARED',
+  'TECHNICIAN_NEARBY', 'COMPLAINT_RESPONDED', 'REOPEN_APPROVED', 'REOPEN_REJECTED',
+];
+
+/**
+ * Narrows a user's list to one app. Staff and vendor screens never show the
+ * person's own customer-side messages (OTP, estimates, booking updates);
+ * the customer app shows only those (plus broadcasts to customers).
+ */
+export function audienceFilter(audience?: NotificationAudience): Record<string, unknown> {
+  if (!audience) return {};
+  if (audience === 'CUSTOMER') {
+    return { $or: [{ audience: 'CUSTOMER' }, { audience: { $exists: false } }] };
+  }
+  return {
+    $or: [
+      // The admin bell is STAFF only; the field app also shows vendor items
+      // (vendor job alerts, broadcasts to the field app).
+      { audience: audience === 'STAFF' ? 'STAFF' : { $in: ['STAFF', 'VENDOR'] } },
+      {
+        audience: { $exists: false },
+        triggerKey: { $nin: CUSTOMER_TRIGGERS, $not: /^SERVICE_REQUEST_(?!ASSIGNED$)/ },
+      },
+    ],
+  };
 }
 
 export async function listMyNotifications(userId: string, params: ListParams) {
-  const filter: Record<string, unknown> = { recipientUserId: userId };
+  const filter: Record<string, unknown> = { recipientUserId: userId, ...audienceFilter(params.audience) };
   if (params.channel) filter.channel = params.channel;
   if (params.status) filter.status = params.status;
   if (params.unreadOnly) filter.readAt = { $exists: false };
@@ -40,11 +71,12 @@ export async function markRead(id: string, userId: string) {
 // Without [channel] every per-channel copy of an event is counted (and
 // SMS/WhatsApp copies are never marked read), so callers showing an in-app
 // list should pass channel=IN_APP.
-export async function getUnreadCount(userId: string, channel?: string) {
+export async function getUnreadCount(userId: string, channel?: string, audience?: NotificationAudience) {
   return NotificationModel.countDocuments({
     recipientUserId: userId,
     readAt: { $exists: false },
     ...(channel ? { channel } : {}),
+    ...audienceFilter(audience),
   });
 }
 

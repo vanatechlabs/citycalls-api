@@ -17,6 +17,10 @@ export interface IBranch extends Document {
   holidays: Date[];
   schedulingVersion: number;
   dailyCapacityPerSlot: number;
+  // Length of each booking slot, cut from this branch's working hours
+  // (e.g. 120 → 10–12, 12–2, 2–4…). Unset = the Masters → Appointment
+  // Slots list (with a 2-hour fallback if none of those fit the hours).
+  slotMinutes?: number;
   managerId?: Types.ObjectId;
   active: boolean;
   // GST/billing details for financial documents — docs/16-pdf-and-financial-documents.md §3.
@@ -51,6 +55,7 @@ const branchSchema = new Schema<IBranch>(
     holidays: { type: [Date], default: [] },
     schedulingVersion: { type: Number, default: 0 },
     dailyCapacityPerSlot: { type: Number, default: 5, min: 1 },
+    slotMinutes: { type: Number, min: 30, max: 480 },
     managerId: { type: Schema.Types.ObjectId, ref: 'User' },
     active: { type: Boolean, default: true },
     upiId: { type: String, trim: true },

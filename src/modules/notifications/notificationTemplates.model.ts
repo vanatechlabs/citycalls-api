@@ -38,8 +38,18 @@ export const NotificationTemplateModel = model<INotificationTemplate>('Notificat
 export const NOTIFICATION_STATUSES = ['PENDING', 'SENT', 'DELIVERED', 'READ', 'FAILED', 'SKIPPED_INTEGRATION_DISABLED'] as const;
 export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
 
+// Who the message was meant for. Staff screens (the admin bell) show only
+// STAFF/VENDOR items, so a staff member's own customer-side messages (OTP,
+// estimate, booking updates) stay in the customer app.
+export const NOTIFICATION_AUDIENCES = ['CUSTOMER', 'STAFF', 'VENDOR'] as const;
+export type NotificationAudience = (typeof NOTIFICATION_AUDIENCES)[number];
+
 export interface INotification extends Document {
-  templateId: Types.ObjectId;
+  // Absent on admin broadcasts (push campaigns), which have no template.
+  templateId?: Types.ObjectId;
+  audience?: NotificationAudience;
+  campaignId?: Types.ObjectId;
+  imageUrl?: string;
   triggerKey: string;
   channel: NotificationChannel;
   recipientUserId?: Types.ObjectId;
@@ -58,7 +68,10 @@ export interface INotification extends Document {
 
 const notificationSchema = new Schema<INotification>(
   {
-    templateId: { type: Schema.Types.ObjectId, ref: 'NotificationTemplate', required: true },
+    templateId: { type: Schema.Types.ObjectId, ref: 'NotificationTemplate' },
+    audience: { type: String, enum: NOTIFICATION_AUDIENCES },
+    campaignId: { type: Schema.Types.ObjectId, ref: 'PushCampaign' },
+    imageUrl: { type: String },
     triggerKey: { type: String, required: true },
     channel: { type: String, enum: NOTIFICATION_CHANNELS, required: true },
     recipientUserId: { type: Schema.Types.ObjectId, ref: 'User' },

@@ -111,7 +111,7 @@ export async function shareProformaInvoice(id: string, channels: string[], actor
   // so the technician's button doesn't wait on WhatsApp/SMS/email.
   void trigger('PROFORMA_INVOICE_SHARED', {
     recipient: { customerId: proforma.customerId.toString() },
-    variables: { proformaInvoiceId: id, number: proforma.number },
+    variables: { proformaInvoiceId: id, number: proforma.number, ...(proforma.serviceRequestId ? { serviceRequestId: proforma.serviceRequestId.toString() } : {}) },
   });
 
   return proforma;

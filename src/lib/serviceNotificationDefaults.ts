@@ -2,7 +2,7 @@ import { NotificationChannel } from '../modules/notifications/notificationTempla
 
 // Used only when a row is absent. Existing admin edits and inactive rows win.
 export const serviceNotificationDefaults: Record<string, Array<{
-  channel: NotificationChannel; bodyTemplate: string; variables: string[];
+  channel: NotificationChannel; bodyTemplate: string; variables: string[]; subjectTemplate?: string;
 }>> = {
   JOB_REJECTED: [
     { channel: 'IN_APP', bodyTemplate: 'Job {{number}} was turned down: {{reason}}. Please reassign it.', variables: ['number', 'reason'] },
@@ -59,5 +59,103 @@ export const serviceNotificationDefaults: Record<string, Array<{
   SERVICE_REQUEST_CLOSED: [
     { channel: 'IN_APP', bodyTemplate: 'Service {{number}} has been closed. Thank you!', variables: ['number'] },
     { channel: 'PUSH', bodyTemplate: 'Service {{number}} has been closed. Thank you!', variables: ['number'] },
+  ],
+  // Customer app: one message per step of the booking (Push + in-app).
+  SERVICE_REQUEST_TECHNICIAN_ASSIGNED: [
+    { channel: 'IN_APP', subjectTemplate: 'Technician assigned', bodyTemplate: 'A CityCalls expert has been assigned to your booking {{number}}. We will let you know when they set off.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Technician assigned', bodyTemplate: 'A CityCalls expert has been assigned to your booking {{number}}. We will let you know when they set off.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_ACCEPTED: [
+    { channel: 'IN_APP', subjectTemplate: 'Booking confirmed', bodyTemplate: 'Your technician has accepted booking {{number}} and will come in your chosen slot.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Booking confirmed', bodyTemplate: 'Your technician has accepted booking {{number}} and will come in your chosen slot.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_APPOINTMENT_SCHEDULED: [
+    { channel: 'IN_APP', subjectTemplate: 'Visit scheduled', bodyTemplate: 'The visit for booking {{number}} is scheduled. Open the app to see the time.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Visit scheduled', bodyTemplate: 'The visit for booking {{number}} is scheduled. Open the app to see the time.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_RESCHEDULED: [
+    { channel: 'IN_APP', subjectTemplate: 'Visit rescheduled', bodyTemplate: 'Booking {{number}} has a new visit time. Open the app to see it.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Visit rescheduled', bodyTemplate: 'Booking {{number}} has a new visit time. Open the app to see it.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_TECHNICIAN_EN_ROUTE: [
+    { channel: 'IN_APP', subjectTemplate: 'Technician is on the way', bodyTemplate: 'Your technician has started driving to you for booking {{number}}. Track them live in the app.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Technician is on the way', bodyTemplate: 'Your technician has started driving to you for booking {{number}}. Track them live in the app.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_TECHNICIAN_ARRIVED: [
+    { channel: 'IN_APP', subjectTemplate: 'Technician has arrived', bodyTemplate: 'Your technician has reached your address for booking {{number}}.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Technician has arrived', bodyTemplate: 'Your technician has reached your address for booking {{number}}.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_CUSTOMER_UNAVAILABLE: [
+    { channel: 'IN_APP', subjectTemplate: 'We missed you', bodyTemplate: 'Your technician could not reach you for booking {{number}}. Call us or pick a new time in the app.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'We missed you', bodyTemplate: 'Your technician could not reach you for booking {{number}}. Call us or pick a new time in the app.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_INSPECTION_STARTED: [
+    { channel: 'IN_APP', subjectTemplate: 'Inspection started', bodyTemplate: 'Your technician is checking the problem for booking {{number}}.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Inspection started', bodyTemplate: 'Your technician is checking the problem for booking {{number}}.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_INSPECTION_COMPLETED: [
+    { channel: 'IN_APP', subjectTemplate: 'Inspection done', bodyTemplate: 'Inspection is finished for booking {{number}}. Your technician will share the next step shortly.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Inspection done', bodyTemplate: 'Inspection is finished for booking {{number}}. Your technician will share the next step shortly.', variables: ['number'] },
+  ],
+  ESTIMATE_SHARED: [
+    { channel: 'IN_APP', subjectTemplate: 'Estimate ready: please approve', bodyTemplate: 'Estimate {{number}} of Rs {{total}} is ready. Open the app to approve it so work can start.', variables: ['number', 'total'] },
+    { channel: 'PUSH', subjectTemplate: 'Estimate ready: please approve', bodyTemplate: 'Estimate {{number}} of Rs {{total}} is ready. Open the app to approve it so work can start.', variables: ['number', 'total'] },
+  ],
+  SERVICE_REQUEST_WORK_STARTED: [
+    { channel: 'IN_APP', subjectTemplate: 'Work started', bodyTemplate: 'Your technician has started the repair for booking {{number}}.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Work started', bodyTemplate: 'Your technician has started the repair for booking {{number}}.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_PARTS_PENDING: [
+    { channel: 'IN_APP', subjectTemplate: 'Waiting for a part', bodyTemplate: 'Booking {{number}} is waiting for a spare part. We will update you as soon as it arrives.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Waiting for a part', bodyTemplate: 'Booking {{number}} is waiting for a spare part. We will update you as soon as it arrives.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_ON_HOLD: [
+    { channel: 'IN_APP', subjectTemplate: 'Work paused', bodyTemplate: 'Work on booking {{number}} is paused. Our team will get in touch with you.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Work paused', bodyTemplate: 'Work on booking {{number}} is paused. Our team will get in touch with you.', variables: ['number'] },
+  ],
+  SERVICE_REQUEST_CUSTOMER_CONFIRMATION_PENDING: [
+    { channel: 'IN_APP', subjectTemplate: 'Please confirm the work', bodyTemplate: 'Work on booking {{number}} is done. Open the app to confirm it.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Please confirm the work', bodyTemplate: 'Work on booking {{number}} is done. Open the app to confirm it.', variables: ['number'] },
+  ],
+  PROFORMA_INVOICE_SHARED: [
+    { channel: 'IN_APP', subjectTemplate: 'Your bill is ready', bodyTemplate: 'Bill {{number}} for your booking is ready. Open the app to review and pay.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Your bill is ready', bodyTemplate: 'Bill {{number}} for your booking is ready. Open the app to review and pay.', variables: ['number'] },
+  ],
+  INVOICE_GENERATED: [
+    { channel: 'IN_APP', subjectTemplate: 'Invoice issued', bodyTemplate: 'Invoice {{number}} of Rs {{total}} has been issued for your booking.', variables: ['number', 'total'] },
+    { channel: 'PUSH', subjectTemplate: 'Invoice issued', bodyTemplate: 'Invoice {{number}} of Rs {{total}} has been issued for your booking.', variables: ['number', 'total'] },
+  ],
+  PAYMENT_RECEIVED: [
+    { channel: 'IN_APP', subjectTemplate: 'Payment received', bodyTemplate: 'We received Rs {{amount}} (receipt {{receiptNumber}}). Thank you for choosing CityCalls!', variables: ['amount', 'receiptNumber'] },
+    { channel: 'PUSH', subjectTemplate: 'Payment received', bodyTemplate: 'We received Rs {{amount}} (receipt {{receiptNumber}}). Thank you for choosing CityCalls!', variables: ['amount', 'receiptNumber'] },
+  ],
+  SERVICE_REQUEST_CANCELLED: [
+    { channel: 'IN_APP', subjectTemplate: 'Booking cancelled', bodyTemplate: 'Booking {{number}} has been cancelled. Need help? Contact CityCalls support from the app.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Booking cancelled', bodyTemplate: 'Booking {{number}} has been cancelled. Need help? Contact CityCalls support from the app.', variables: ['number'] },
+  ],
+  // Field/vendor app: what the customer or office did on the job.
+  JOB_ESTIMATE_APPROVED: [
+    { channel: 'IN_APP', subjectTemplate: 'Customer approved the estimate', bodyTemplate: 'The customer approved estimate {{estimateNumber}} (Rs {{total}}) for job {{number}}. You can start the work.', variables: ['number', 'estimateNumber', 'total'] },
+    { channel: 'PUSH', subjectTemplate: 'Customer approved the estimate', bodyTemplate: 'The customer approved estimate {{estimateNumber}} (Rs {{total}}) for job {{number}}. You can start the work.', variables: ['number', 'estimateNumber', 'total'] },
+  ],
+  JOB_ESTIMATE_DECLINED: [
+    { channel: 'IN_APP', subjectTemplate: 'Customer declined the estimate', bodyTemplate: 'The customer declined estimate {{estimateNumber}} for job {{number}}. Talk to them or the office before going ahead.', variables: ['number', 'estimateNumber'] },
+    { channel: 'PUSH', subjectTemplate: 'Customer declined the estimate', bodyTemplate: 'The customer declined estimate {{estimateNumber}} for job {{number}}. Talk to them or the office before going ahead.', variables: ['number', 'estimateNumber'] },
+  ],
+  JOB_CANCELLED: [
+    { channel: 'IN_APP', subjectTemplate: 'Job cancelled', bodyTemplate: 'Job {{number}} has been cancelled. {{reason}}', variables: ['number', 'reason'] },
+    { channel: 'PUSH', subjectTemplate: 'Job cancelled', bodyTemplate: 'Job {{number}} has been cancelled. {{reason}}', variables: ['number', 'reason'] },
+  ],
+  JOB_RESCHEDULED: [
+    { channel: 'IN_APP', subjectTemplate: 'Job rescheduled', bodyTemplate: 'Job {{number}} moved to {{date}} ({{slot}}).', variables: ['number', 'date', 'slot'] },
+    { channel: 'PUSH', subjectTemplate: 'Job rescheduled', bodyTemplate: 'Job {{number}} moved to {{date}} ({{slot}}).', variables: ['number', 'date', 'slot'] },
+  ],
+  JOB_PAYMENT_RECEIVED: [
+    { channel: 'IN_APP', subjectTemplate: 'Payment received', bodyTemplate: 'The customer paid Rs {{amount}} for job {{number}}.', variables: ['number', 'amount'] },
+    { channel: 'PUSH', subjectTemplate: 'Payment received', bodyTemplate: 'The customer paid Rs {{amount}} for job {{number}}.', variables: ['number', 'amount'] },
+  ],
+  JOB_CUSTOMER_CONFIRMED: [
+    { channel: 'IN_APP', subjectTemplate: 'Customer confirmed the work', bodyTemplate: 'The customer confirmed the work on job {{number}} is done.', variables: ['number'] },
+    { channel: 'PUSH', subjectTemplate: 'Customer confirmed the work', bodyTemplate: 'The customer confirmed the work on job {{number}} is done.', variables: ['number'] },
   ],
 };

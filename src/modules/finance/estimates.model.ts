@@ -27,8 +27,13 @@ export interface IEstimate extends Document {
   cancelReason?: string;
   approvedBy?: Schema.Types.ObjectId;
   approvedAt?: Date;
-  /** Raised by a partner vendor in the field: approved on creation, no office or app step. */
+  /** Old builds: a partner vendor's estimate was approved on creation. */
   selfApproved?: boolean;
+  /** Who said yes: the customer in their app, on site with a signature, or the office. */
+  approvedVia?: 'CUSTOMER_APP' | 'ON_SITE_SIGNATURE' | 'OFFICE' | 'PARTNER';
+  /** The customer's signature when they approved on the technician's phone. */
+  approvalSignatureUrl?: string;
+  rejectedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +45,9 @@ const estimateSchema = new Schema<IEstimate>(
     status: { type: String, enum: ESTIMATE_STATUSES, default: 'DRAFT' },
     validUntil: { type: Date },
     selfApproved: { type: Boolean },
+    approvedVia: { type: String, enum: ['CUSTOMER_APP', 'ON_SITE_SIGNATURE', 'OFFICE', 'PARTNER'] },
+    approvalSignatureUrl: { type: String },
+    rejectedAt: { type: Date },
   },
   { timestamps: true }
 );
