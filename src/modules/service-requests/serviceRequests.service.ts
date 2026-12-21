@@ -468,6 +468,12 @@ interface StatusChangeMeta {
   geo?: { lat: number; lng: number };
   /** Skip the customer message — for in-between steps the system walks through on its own. */
   quiet?: boolean;
+  /**
+   * The server moving the job to match an estimate someone was already
+   * allowed to create/share/approve (estimateSync.ts). The move must exist in
+   * the status matrix; the actor's role is not checked.
+   */
+  system?: boolean;
 }
 function assertNotBeforeScheduledDate(sr: Pick<IServiceRequest, 'scheduledDate' | 'number'>, toStatus: ServiceRequestStatus, actorRole: string): void {
   if (toStatus !== 'TECHNICIAN_EN_ROUTE') return;
@@ -491,7 +497,7 @@ export async function updateStatus(id: string, toStatus: ServiceRequestStatus, a
   const sr = await ServiceRequestModel.findById(id).session(session ?? null);
   if (!sr) throw new NotFoundError('Service request not found');
 
-  if (!(sr.status === 'TECHNICIAN_ARRIVED' && toStatus === 'WORK_STARTED' && sr.bookingPrice && sr.bookingPrice.mode !== 'ESTIMATE' && ['EMPLOYEE', 'TECHNICIAN', 'VENDOR_TECHNICIAN', 'ADMIN', 'SUPER_ADMIN'].includes(actor.role))) assertValidTransition('SERVICE_REQUEST', sr.status, toStatus, actor.role);
+  if (!(sr.status === 'TECHNICIAN_ARRIVED' && toStatus === 'WORK_STARTED' && sr.bookingPrice && sr.bookingPrice.mode !== 'ESTIMATE' && ['EMPLOYEE', 'TECHNICIAN', 'VENDOR_TECHNICIAN', 'ADMIN', 'SUPER_ADMIN'].includes(actor.role))) assertValidTransition('SERVICE_REQUEST', sr.status, toStatus, actor.role, { system: meta.system });
   assertNotBeforeScheduledDate(sr, toStatus, actor.role);
 
   if (toStatus === 'PAID' || toStatus === 'PARTIALLY_PAID') {

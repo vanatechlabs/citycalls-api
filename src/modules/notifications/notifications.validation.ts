@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Types } from 'mongoose';
-import { PUSH_AUDIENCES, PUSH_CAMPAIGN_STATUSES } from './pushCampaigns.model';
+import { PUSH_AUDIENCES, PUSH_CAMPAIGN_STATUSES, PUSH_REPEATS } from './pushCampaigns.model';
 import { NOTIFICATION_AUDIENCES, NOTIFICATION_CHANNELS, NOTIFICATION_STATUSES } from './notificationTemplates.model';
 
 // GET /notifications/unread-count — one notification event is stored once
@@ -32,6 +32,24 @@ export const createPushCampaignSchema = z.object({
     .optional(),
   audience: z.enum(PUSH_AUDIENCES),
   scheduledAt: z.coerce.date().nullable().optional(),
+  // Send every day until (and including) repeatUntil, a YYYY-MM-DD date.
+  repeat: z.enum(PUSH_REPEATS).default('NONE'),
+  repeatUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick the last day').optional(),
+  dailyTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Pick the time of day').optional(),
+  // More messages for the following days; they take turns with the first.
+  variants: z.array(z.object({
+    title: z.string().trim().min(1, 'Add a title').max(80, 'Keep the title under 80 characters'),
+    body: z.string().trim().min(1, 'Add a message').max(300, 'Keep the message under 300 characters'),
+  })).max(6, 'Add at most 6 more messages').optional(),
+}).superRefine((v, ctx) => {
+  if (v.repeat === 'DAILY' && !v.repeatUntil) {
+    ctx.addIssue({ code: 'custom', path: ['repeatUntil'], message: 'Pick the last day to send' });
+  }
+});
+
+// Admin → Notifications → Phone pop-ups: the service-account .json, as text.
+export const firebaseKeySchema = z.object({
+  serviceAccount: z.string().trim().min(2, 'Upload the key file').max(20_000, 'This file is too big to be a Firebase key'),
 });
 
 export const listPushCampaignsQuerySchema = z.object({

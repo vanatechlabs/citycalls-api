@@ -18,6 +18,7 @@ import { mergeSofaCleaningIntoHomeCleaning } from './modules/websites/city-calls
 import { backfillCustomerProfiles } from './modules/customer-profiles/customerProfile.backfill';
 import { cancelDuplicateActiveInvoices } from './modules/finance/duplicateInvoices.repair';
 import { ensureBootstrapAdmin } from './modules/users/bootstrapAdmin';
+import { loadFirebaseKey } from './modules/notifications/firebaseKey.service';
 
 async function main(): Promise<void> {
   await connectDb();
@@ -30,6 +31,8 @@ async function main(): Promise<void> {
   await grantFormerlyAlwaysShownMenus();
   await mergeSofaCleaningIntoHomeCleaning();
   await ensureBootstrapAdmin();
+  // Firebase key uploaded in Admin → Notifications (phone pop-ups).
+  await loadFirebaseKey().catch((error) => console.error('[firebase-key] load failed', error));
   const permissionCount = await loadPermissionCache();
   const transitionCount = await loadStatusEngineCache();
 

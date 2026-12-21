@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import * as notificationsService from './notifications.service';
 import * as pushCampaigns from './pushCampaigns.service';
+import * as firebaseKey from './firebaseKey.service';
 import { sendSuccess, paramAsString } from '../../lib/apiResponse';
 import { ScopedRequest } from '../../middleware/permission.middleware';
 import { UnauthorizedError } from '../../lib/errors';
@@ -85,6 +86,32 @@ export async function cancelPushCampaignHandler(req: ScopedRequest, res: Respons
   try {
     if (!req.user) throw new UnauthorizedError();
     sendSuccess(res, await pushCampaigns.cancelPushCampaign(paramAsString(req.params.id), req.user), 'Message cancelled');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function firebaseKeyStatusHandler(_req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    sendSuccess(res, await firebaseKey.getFirebaseKeyStatus(), 'Firebase key status fetched');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function saveFirebaseKeyHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    sendSuccess(res, await firebaseKey.saveFirebaseKey(req.body.serviceAccount, req.user), 'Firebase key saved. Phone pop-ups are on.');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removeFirebaseKeyHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    sendSuccess(res, await firebaseKey.removeFirebaseKey(req.user), 'Firebase key removed');
   } catch (err) {
     next(err);
   }

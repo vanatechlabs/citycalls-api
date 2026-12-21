@@ -34,6 +34,11 @@ describe('statusEngine', () => {
     );
   });
 
+  it('lets a system step through without a role check, but never an unknown move', () => {
+    expect(() => assertValidTransition('LEAD', 'CONTACT_ATTEMPTED', 'CONNECTED', 'SUPER_ADMIN', { system: true })).not.toThrow();
+    expect(() => assertValidTransition('LEAD', 'NEW', 'CONVERTED', 'SUPER_ADMIN', { system: true })).toThrow(InvalidTransitionError);
+  });
+
   it('lists every allowed destination status for a given source status', () => {
     const allowed = getAllowedTransitions('LEAD', 'CONTACT_ATTEMPTED');
     expect(allowed.sort()).toEqual(['CONNECTED', 'NOT_INTERESTED']);

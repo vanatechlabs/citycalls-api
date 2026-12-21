@@ -1,11 +1,21 @@
-import { Router } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { requirePermission } from '../../middleware/permission.middleware';
+import { requirePermission, ScopedRequest } from '../../middleware/permission.middleware';
+import { ForbiddenError } from '../../lib/errors';
 import { validate } from '../../middleware/validate.middleware';
-import { listNotificationsQuerySchema, unreadCountQuerySchema, createPushCampaignSchema, listPushCampaignsQuerySchema } from './notifications.validation';
+import { listNotificationsQuerySchema, unreadCountQuerySchema, createPushCampaignSchema, listPushCampaignsQuerySchema, firebaseKeySchema } from './notifications.validation';
 import * as ctrl from './notifications.controller';
 
 const router = Router();
+
+// The Firebase key is a server secret: only Super Admin may set or remove it.
+function requireSuperAdminOnly(req: ScopedRequest, _res: Response, next: NextFunction): void {
+  if (req.user?.role !== 'SUPER_ADMIN') {
+    next(new ForbiddenError('Only Super Admin can change the Firebase key'));
+    return;
+  }
+  next();
+}
 
 // Self-scoped (every authenticated user reads only their own notifications) —
 // no requirePermission gate needed, same pattern as /auth/sessions.
@@ -19,6 +29,10 @@ router.patch('/notification-templates/:id', authMiddleware, requirePermission('c
 
 // Admin push messages to the customer app, the field/vendor app, or both.
 router.get('/push-campaigns/status', authMiddleware, requirePermission('marketing', 'view'), ctrl.pushStatusHandler);
+// Phone pop-ups: the Firebase service-account key, uploaded from the panel.
+router.get('/push-campaigns/firebase-key', authMiddleware, requirePermission('marketing', 'view'), ctrl.firebaseKeyStatusHandler);
+router.put('/push-campaigns/firebase-key', authMiddleware, requireSuperAdminOnly, validate(firebaseKeySchema), ctrl.saveFirebaseKeyHandler);
+router.delete('/push-campaigns/firebase-key', authMiddleware, requireSuperAdminOnly, ctrl.removeFirebaseKeyHandler);
 router.get('/push-campaigns', authMiddleware, requirePermission('marketing', 'view'), validate(listPushCampaignsQuerySchema, 'query'), ctrl.listPushCampaignsHandler);
 router.post('/push-campaigns', authMiddleware, requirePermission('marketing', 'create'), validate(createPushCampaignSchema), ctrl.createPushCampaignHandler);
 router.post('/push-campaigns/:id/cancel', authMiddleware, requirePermission('marketing', 'edit'), ctrl.cancelPushCampaignHandler);

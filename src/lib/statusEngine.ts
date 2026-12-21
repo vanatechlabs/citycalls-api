@@ -38,11 +38,21 @@ export function getAllowedTransitions(entityType: EntityType, fromStatus: string
   return byFromStatus.get(`${entityType}:${fromStatus}`) ?? [];
 }
 
-export function assertValidTransition(entityType: EntityType, fromStatus: string, toStatus: string, actorRole: Role): void {
+export interface TransitionCheckOptions {
+  /**
+   * A step the server takes on its own to match a document someone was
+   * already allowed to change (e.g. a job following its estimate). The move
+   * must still exist in the matrix, but no role is checked: nobody is acting.
+   */
+  system?: boolean;
+}
+
+export function assertValidTransition(entityType: EntityType, fromStatus: string, toStatus: string, actorRole: Role, options: TransitionCheckOptions = {}): void {
   const allowedRoles = cache.get(transitionKey(entityType, fromStatus, toStatus));
   if (!allowedRoles) {
     throw new InvalidTransitionError(fromStatus, getAllowedTransitions(entityType, fromStatus));
   }
+  if (options.system) return;
   if (!allowedRoles.includes(actorRole)) {
     throw new ForbiddenError(`Role ${actorRole} is not permitted to move ${entityType} from ${fromStatus} to ${toStatus}`);
   }

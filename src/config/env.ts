@@ -66,7 +66,13 @@ export const env = {
     enabled: process.env.FIREBASE_ENABLED === 'true',
     serviceAccountPath: process.env.FIREBASE_SERVICE_ACCOUNT_PATH,
     serviceAccountJson: process.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+    // The project both apps are registered in (google-services.json). Falls
+    // back to CityCalls' own project when the env doesn't say.
+    projectId: process.env.FIREBASE_PROJECT_ID || 'citycalls',
   },
+  // Encrypts secrets saved from the admin panel (lib/secretBox.ts). Falls back
+  // to the JWT access secret, so nothing extra is needed in the env.
+  secretsEncryptionKey: process.env.SECRETS_ENCRYPTION_KEY || process.env.JWT_ACCESS_SECRET || 'dev-access-secret-change-me',
   // Help Now online payments. Online checkout is off until both are set.
   razorpay: {
     webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,

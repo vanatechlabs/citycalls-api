@@ -47,7 +47,10 @@ export async function recoverEstimateStatus(estimateId: string) {
         // A vendor's estimate is approved on creation: the in-between "waiting
         // for approval" steps must not message the customer.
         const quiet = !!estimate.selfApproved && i < Math.min(target, stages.length - 1);
-        await updateStatus(job.id, stages[i], actor, { reason: `Automatic recovery from estimate ${estimate.number} (${estimate.status})`, quiet });
+        // system: the job follows the estimate's state. The status matrix
+        // gives these steps to field roles only, so a role check here failed
+        // forever ("Role SUPER_ADMIN is not permitted…") and the job stuck.
+        await updateStatus(job.id, stages[i], actor, { reason: `Automatic recovery from estimate ${estimate.number} (${estimate.status})`, quiet, system: true });
       }
     }
     await EstimateSyncModel.updateOne({ _id: task._id, updatedAt: task.updatedAt }, { $set: { completedAt: new Date() }, $unset: { lastError: 1 } });

@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { PushCampaignModel, PushAudience } from './pushCampaigns.model';
+import { PushCampaignModel, PushAudience, PushRepeat, IPushCampaign } from './pushCampaigns.model';
 import { NotificationModel } from './notificationTemplates.model';
 import { CustomerModel } from '../customers/customers.model';
 import { EmployeeModel } from '../employees/employees.model';
@@ -21,6 +21,29 @@ export interface CreatePushCampaignInput {
   imageUrl?: string;
   audience: PushAudience;
   scheduledAt?: Date | null;
+  repeat?: PushRepeat;
+  repeatUntil?: string;
+  dailyTime?: string;
+  variants?: { title: string; body: string }[];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const MAX_REPEAT_DAYS = 60;
+
+/** When the next daily copy goes out: the next India-time day, at dailyTime (or the same time). */
+export function nextDailySendAt(previous: Date, dailyTime: string | undefined, now = Date.now()): Date {
+  let next: number;
+  if (dailyTime) {
+    const [h, m] = dailyTime.split(':').map(Number);
+    const indiaDay = Math.floor((previous.getTime() + IST_OFFSET_MS) / DAY_MS);
+    next = (indiaDay + 1) * DAY_MS + (h * 60 + m) * 60_000 - IST_OFFSET_MS;
+  } else {
+    next = previous.getTime() + DAY_MS;
+  }
+  // The server was down for a while: skip the days already gone (an hour's grace).
+  while (next < now - 60 * 60 * 1000) next += DAY_MS;
+  return new Date(next);
 }
 
 interface Recipient {
@@ -99,24 +122,84 @@ export async function createPushCampaign(input: CreatePushCampaignInput, actor: 
   if (Number.isNaN(when.getTime())) throw new ValidationError([{ field: 'scheduledAt', code: 'INVALID_DATE', message: 'Pick a valid date and time' }]);
   if (when.getTime() > now + 1000 * 60 * 60 * 24 * 90) throw new ValidationError([{ field: 'scheduledAt', code: 'TOO_FAR', message: 'Schedule within the next 90 days' }]);
   const sendNow = when.getTime() <= now + 30_000;
+  const firstAt = sendNow ? new Date(now) : when;
   if (input.id && await PushCampaignModel.exists({ _id: input.id })) {
     throw new ConflictError('This message was already saved. Refresh the page.', 'PUSH_CAMPAIGN_EXISTS');
   }
 
+  // Daily: runs until the end of the chosen day, India time.
+  const daily = input.repeat === 'DAILY';
+  let repeatUntil: Date | undefined;
+  if (daily) {
+    repeatUntil = new Date(`${input.repeatUntil}T23:59:59.999+05:30`);
+    if (Number.isNaN(repeatUntil.getTime())) {
+      throw new ValidationError([{ field: 'repeatUntil', code: 'INVALID_DATE', message: 'Pick the last day to send' }]);
+    }
+    if (repeatUntil.getTime() < firstAt.getTime()) {
+      throw new ValidationError([{ field: 'repeatUntil', code: 'BEFORE_START', message: 'The last day must be on or after the first send' }]);
+    }
+    if (repeatUntil.getTime() - firstAt.getTime() > MAX_REPEAT_DAYS * DAY_MS) {
+      throw new ValidationError([{ field: 'repeatUntil', code: 'TOO_LONG', message: `Repeat for at most ${MAX_REPEAT_DAYS} days` }]);
+    }
+  }
+  const title = input.title.trim();
+  const body = input.body.trim();
+  const extra = daily ? (input.variants ?? []).map((v) => ({ title: v.title.trim(), body: v.body.trim() })).filter((v) => v.title && v.body) : [];
+
+  const id = input.id ? new Types.ObjectId(input.id) : new Types.ObjectId();
   const campaign = await PushCampaignModel.create({
-    ...(input.id ? { _id: new Types.ObjectId(input.id) } : {}),
-    title: input.title.trim(),
-    body: input.body.trim(),
+    _id: id,
+    title,
+    body,
     imageUrl: input.imageUrl?.trim() || undefined,
     audience: input.audience,
     status: 'SCHEDULED',
-    scheduledAt: sendNow ? new Date(now) : when,
+    scheduledAt: firstAt,
+    repeat: daily ? 'DAILY' : 'NONE',
+    ...(daily ? {
+      repeatUntil,
+      dailyTime: input.dailyTime,
+      messages: extra.length ? [{ title, body }, ...extra] : undefined,
+      seriesId: id,
+      occurrence: 1,
+    } : {}),
     createdBy: actor.sub,
   });
 
   // Sent after the reply, so the admin's button doesn't wait on FCM.
   if (sendNow) void dispatchPushCampaign(campaign._id.toString());
   return campaign;
+}
+
+/** Puts the next day's copy of a daily message on the schedule, if the series isn't over. */
+async function scheduleNextDay(campaign: IPushCampaign): Promise<void> {
+  if (campaign.repeat !== 'DAILY' || !campaign.repeatUntil) return;
+  const at = nextDailySendAt(campaign.scheduledAt, campaign.dailyTime);
+  if (at.getTime() > campaign.repeatUntil.getTime()) return;
+  const occurrence = (campaign.occurrence ?? 1) + 1;
+  const rotation = campaign.messages?.length ? campaign.messages : [{ title: campaign.title, body: campaign.body }];
+  const today = rotation[(occurrence - 1) % rotation.length];
+  try {
+    await PushCampaignModel.create({
+      title: today.title,
+      body: today.body,
+      imageUrl: campaign.imageUrl,
+      audience: campaign.audience,
+      status: 'SCHEDULED',
+      scheduledAt: at,
+      repeat: 'DAILY',
+      repeatUntil: campaign.repeatUntil,
+      dailyTime: campaign.dailyTime,
+      messages: campaign.messages?.length ? campaign.messages : undefined,
+      seriesId: campaign.seriesId ?? campaign._id,
+      occurrence,
+      createdBy: campaign.createdBy,
+    });
+  } catch (error) {
+    // Already scheduled by another server copy.
+    if ((error as { code?: number }).code === 11000) return;
+    throw error;
+  }
 }
 
 export async function listPushCampaigns(params: { page: number; limit: number; status?: string }) {
@@ -130,7 +213,7 @@ export async function listPushCampaigns(params: { page: number; limit: number; s
   return { items, meta: buildPaginationMeta(params.page, params.limit, total) };
 }
 
-/** Stops a scheduled message. Sent ones stay on record (nothing is deleted). */
+/** Stops a scheduled message (for a daily one, every day still to come). Sent ones stay on record. */
 export async function cancelPushCampaign(id: string, actor: AccessTokenPayload) {
   const campaign = await PushCampaignModel.findOneAndUpdate(
     { _id: id, status: 'SCHEDULED' },
@@ -232,6 +315,9 @@ export async function dispatchPushCampaign(id: string): Promise<void> {
       { $set: { status: 'FAILED', lastError: (error instanceof Error ? error.message : 'Send failed').slice(0, 500) } }
     );
   }
+
+  // A daily message keeps going even if today's send failed.
+  await scheduleNextDay(campaign).catch((error) => console.error(`[push-campaigns] next day for ${id} failed`, error));
 }
 
 /** Called by the campaign scheduler every few seconds. */

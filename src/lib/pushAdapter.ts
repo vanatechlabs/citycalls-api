@@ -1,4 +1,4 @@
-import { initializeApp, cert, App } from 'firebase-admin/app';
+import { initializeApp, cert, deleteApp, App } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import { env } from '../config/env';
 
@@ -8,20 +8,50 @@ import { env } from '../config/env';
 // call it at all (SKIPPED_INTEGRATION_DISABLED when isPushEnabled() is false).
 // firebase-admin v12+ dropped the old `admin.credential`/`admin.app.App`
 // namespace API in favor of these per-module imports.
+//
+// The key comes from the server env (FIREBASE_ENABLED + FIREBASE_SERVICE_
+// ACCOUNT_JSON/PATH) or, when that isn't set, from the key a Super Admin
+// uploaded in Admin → Notifications (firebaseKey.service.ts loads it here).
+export type PushKeySource = 'ENV' | 'ADMIN';
+
+let adminKey: { json: string; keyId: string } | null = null;
 let app: App | undefined;
+let appKeyId: string | undefined;
+
+function envKeyReady(): boolean {
+  return env.firebase.enabled && !!(env.firebase.serviceAccountJson || env.firebase.serviceAccountPath);
+}
+
+/** Called by firebaseKey.service.ts whenever the uploaded key is loaded or changes. */
+export function setUploadedFirebaseKey(key: { json: string; keyId: string } | null): void {
+  adminKey = key;
+}
+
+export function pushKeySource(): PushKeySource | null {
+  if (envKeyReady()) return 'ENV';
+  return adminKey ? 'ADMIN' : null;
+}
 
 function getApp(): App {
-  if (!app) {
-    const credential = env.firebase.serviceAccountJson
+  const source = pushKeySource();
+  if (!source) throw new Error('Firebase is not set up');
+  const keyId = source === 'ENV' ? 'env' : adminKey!.keyId;
+  if (app && appKeyId === keyId) return app;
+  // The key changed (uploaded or replaced): start a fresh Firebase app under
+  // its own name and let the old one wind down.
+  if (app) void deleteApp(app).catch(() => undefined);
+  const credential = source === 'ENV'
+    ? env.firebase.serviceAccountJson
       ? cert(JSON.parse(env.firebase.serviceAccountJson))
-      : cert(env.firebase.serviceAccountPath as string);
-    app = initializeApp({ credential });
-  }
+      : cert(env.firebase.serviceAccountPath as string)
+    : cert(JSON.parse(adminKey!.json));
+  app = initializeApp({ credential }, `citycalls-push-${keyId}-${Date.now()}`);
+  appKeyId = keyId;
   return app;
 }
 
 export function isPushEnabled(): boolean {
-  return env.firebase.enabled && !!(env.firebase.serviceAccountJson || env.firebase.serviceAccountPath);
+  return pushKeySource() !== null;
 }
 
 export interface SendPushInput {
