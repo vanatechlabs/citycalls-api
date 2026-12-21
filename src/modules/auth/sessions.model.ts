@@ -6,6 +6,9 @@ export interface ISession extends Document {
   refreshTokenHash: string;
   device?: string;
   ipAddress?: string;
+  // 'CUSTOMER' = a staff number signed in to the customer app; refreshed
+  // tokens keep acting as a customer (lib/customerPersona).
+  persona?: 'CUSTOMER';
   revokedAt?: Date;
   expiresAt: Date;
   createdAt: Date;
@@ -17,6 +20,7 @@ const sessionSchema = new Schema<ISession>(
     refreshTokenHash: { type: String, required: true },
     device: { type: String },
     ipAddress: { type: String },
+    persona: { type: String, enum: ['CUSTOMER'] },
     revokedAt: { type: Date },
     expiresAt: { type: Date, required: true },
   },

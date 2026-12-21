@@ -125,7 +125,11 @@ export async function menuAccessGuard(req: Request, _res: Response, next: NextFu
     if (!header?.startsWith('Bearer ')) return next(); // the route's own auth answers 401
     let userId: string;
     try {
-      userId = verifyAccessToken(header.slice('Bearer '.length)).sub;
+      const payload = verifyAccessToken(header.slice('Bearer '.length));
+      // A customer session (staff number in the customer app) acts as a
+      // CUSTOMER — the staff Menu Access list doesn't apply to it.
+      if (payload.persona === 'CUSTOMER') return next();
+      userId = payload.sub;
     } catch {
       return next();
     }

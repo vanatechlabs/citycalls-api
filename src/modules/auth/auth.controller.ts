@@ -13,17 +13,18 @@ import {
 import { AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { UnauthorizedError } from '../../lib/errors';
 
-function sessionMeta(req: AuthenticatedRequest, deviceName?: string) {
+function sessionMeta(req: AuthenticatedRequest, deviceName?: string, app?: 'customer') {
   return {
     device: deviceName?.trim() || req.headers['user-agent'],
     ipAddress: req.ip,
+    persona: app === 'customer' ? ('CUSTOMER' as const) : undefined,
   };
 }
 
 export async function loginHandler(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { identifier, password, deviceName } = req.body as LoginInput;
-    const result = await authService.login(identifier, password, sessionMeta(req, deviceName));
+    const { identifier, password, deviceName, app } = req.body as LoginInput;
+    const result = await authService.login(identifier, password, sessionMeta(req, deviceName, app));
     sendSuccess(res, result, 'Login successful');
   } catch (err) {
     next(err);
@@ -62,8 +63,8 @@ export async function otpRequestHandler(req: AuthenticatedRequest, res: Response
 
 export async function otpVerifyHandler(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { mobile, otp, deviceName } = req.body as OtpVerifyInput;
-    const result = await authService.verifyOtp(mobile, otp, sessionMeta(req, deviceName));
+    const { mobile, otp, deviceName, app } = req.body as OtpVerifyInput;
+    const result = await authService.verifyOtp(mobile, otp, sessionMeta(req, deviceName, app));
     sendSuccess(res, result, 'Login successful');
   } catch (err) {
     next(err);
@@ -93,7 +94,7 @@ export async function passwordResetHandler(req: AuthenticatedRequest, res: Respo
 export async function meHandler(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.user) throw new UnauthorizedError();
-    const me = await authService.getMe(req.user.sub);
+    const me = await authService.getMe(req.user.sub, req.user.persona);
     sendSuccess(res, me, 'Current user fetched successfully');
   } catch (err) {
     next(err);
@@ -103,7 +104,7 @@ export async function meHandler(req: AuthenticatedRequest, res: Response, next: 
 export async function listSessionsHandler(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.user) throw new UnauthorizedError();
-    const sessions = await authService.listSessions(req.user.sub);
+    const sessions = await authService.listSessions(req.user.sub, req.user.persona);
     sendSuccess(res, sessions, 'Sessions fetched successfully');
   } catch (err) {
     next(err);
@@ -113,7 +114,7 @@ export async function listSessionsHandler(req: AuthenticatedRequest, res: Respon
 export async function revokeSessionHandler(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.user) throw new UnauthorizedError();
-    await authService.revokeSession(req.user.sub, paramAsString(req.params.id));
+    await authService.revokeSession(req.user.sub, paramAsString(req.params.id), req.user.persona);
     sendSuccess(res, null, 'Session revoked successfully');
   } catch (err) {
     next(err);
@@ -123,7 +124,7 @@ export async function revokeSessionHandler(req: AuthenticatedRequest, res: Respo
 export async function revokeAllSessionsHandler(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.user) throw new UnauthorizedError();
-    await authService.revokeAllSessions(req.user.sub);
+    await authService.revokeAllSessions(req.user.sub, req.user.persona);
     sendSuccess(res, null, 'All sessions revoked successfully');
   } catch (err) {
     next(err);

@@ -10,6 +10,9 @@ export interface AccessTokenPayload {
   teamId?: string;
   vendorId?: string;
   employeeId?: string;
+  // Set on sessions signed in from the customer app by a staff number: the
+  // token acts as a plain CUSTOMER (lib/customerPersona).
+  persona?: 'CUSTOMER';
 }
 
 export interface RefreshTokenPayload {

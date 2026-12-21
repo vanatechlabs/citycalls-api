@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken, AccessTokenPayload } from '../lib/jwt';
 import { UnauthorizedError } from '../lib/errors';
 import { loadUserAccess } from '../lib/userAccess';
+import { actsAsCustomer, asCustomer } from '../lib/customerPersona';
 
 export interface AuthenticatedRequest extends Request {
   user?: AccessTokenPayload;
@@ -36,6 +37,13 @@ export async function authMiddleware(req: AuthenticatedRequest, _res: Response, 
       return;
     }
     const { role, branchId, subBranchId, teamId, vendorId } = access;
+    if (actsAsCustomer(payload.persona, role)) {
+      // Staff number in the customer app: a plain customer, nothing of the
+      // staff role, branch or Menu Access comes along (lib/customerPersona).
+      req.user = asCustomer(payload.sub);
+      next();
+      return;
+    }
     req.user = { ...payload, role, branchId, subBranchId, teamId, vendorId };
     // Grants only add access, so they apply to every role with a list (EMPLOYEE
     // staff use the admin too); Super Admin has everything already.

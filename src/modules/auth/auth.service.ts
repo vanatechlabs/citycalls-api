@@ -12,10 +12,13 @@ import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../../lib
 import { UnauthorizedError, NotFoundError, AppError } from '../../lib/errors';
 import { env } from '../../config/env';
 import { trigger } from '../../lib/notifications';
+import { Persona, personaFor, asCustomer, actsAsCustomer } from '../../lib/customerPersona';
 
 interface SessionMeta {
   device?: string;
   ipAddress?: string;
+  // Asked for by the customer app (auth.controller sessionMeta).
+  persona?: Persona;
 }
 
 interface AuthResult {
@@ -27,6 +30,8 @@ interface AuthResult {
     role: IUser['role'];
     branchId?: string;
     vendorId?: string;
+    // 'CUSTOMER' when a staff number signed in to the customer app.
+    persona?: Persona;
   };
 }
 
@@ -47,13 +52,28 @@ function refreshExpiryDate(): Date {
 // user is logged out JWT_REFRESH_EXPIRES_IN after logging in, not after their
 // last activity.
 async function issueTokens(user: IUser, meta: SessionMeta, expiresAt: Date = refreshExpiryDate()): Promise<AuthResult> {
+  const persona = personaFor(user.role, meta.persona);
   const session = await SessionModel.create({
     userId: user._id,
     refreshTokenHash: 'pending',
     device: meta.device,
     ipAddress: meta.ipAddress,
+    persona,
     expiresAt,
   });
+
+  if (persona) {
+    // Customer app on a staff number: a plain customer session (lib/customerPersona).
+    const accessToken = signAccessToken(asCustomer(user._id.toString()));
+    const refreshToken = signRefreshToken({ sub: user._id.toString(), sessionId: session._id.toString() });
+    session.refreshTokenHash = hashToken(refreshToken);
+    await session.save();
+    return {
+      accessToken,
+      refreshToken,
+      user: { id: user._id.toString(), name: user.name, role: 'CUSTOMER', persona },
+    };
+  }
 
   let employeeId: string | undefined;
   if (['EMPLOYEE', 'TECHNICIAN'].includes(user.role)) {
@@ -139,11 +159,12 @@ export async function refresh(refreshToken: string, meta: SessionMeta): Promise<
     throw new UnauthorizedError('Account is no longer active');
   }
 
-  // Rotate: revoke old session, issue a new one with the same login deadline.
+  // Rotate: revoke old session, issue a new one with the same login deadline
+  // (and the same customer-app persona, if it had one).
   session.revokedAt = new Date();
   await session.save();
 
-  return issueTokens(user, meta, session.expiresAt);
+  return issueTokens(user, { ...meta, persona: session.persona }, session.expiresAt);
 }
 
 export async function logout(refreshToken: string): Promise<void> {
@@ -257,25 +278,53 @@ export async function resetPassword(token: string, newPassword: string): Promise
   await SessionModel.updateMany({ userId: user._id, revokedAt: { $exists: false } }, { revokedAt: new Date() });
 }
 
-export async function listSessions(userId: string) {
-  return SessionModel.find({ userId, revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } })
+// A customer session (staff number in the customer app) sees and signs out
+// only its customer-app devices — "Sign out of all devices" there mustn't end
+// the same person's admin or field-app work sessions.
+function sessionFilter(userId: string, persona?: Persona) {
+  return persona === 'CUSTOMER' ? { userId, persona: 'CUSTOMER' } : { userId };
+}
+
+export async function listSessions(userId: string, persona?: Persona) {
+  return SessionModel.find({ ...sessionFilter(userId, persona), revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } })
     .select('-refreshTokenHash')
     .sort({ createdAt: -1 });
 }
 
-export async function revokeSession(userId: string, sessionId: string): Promise<void> {
-  const session = await SessionModel.findOne({ _id: sessionId, userId });
+export async function revokeSession(userId: string, sessionId: string, persona?: Persona): Promise<void> {
+  const session = await SessionModel.findOne({ _id: sessionId, ...sessionFilter(userId, persona) });
   if (!session) throw new NotFoundError('Session not found');
   session.revokedAt = new Date();
   await session.save();
 }
 
-export async function revokeAllSessions(userId: string): Promise<void> {
-  await SessionModel.updateMany({ userId, revokedAt: { $exists: false } }, { revokedAt: new Date() });
+export async function revokeAllSessions(userId: string, persona?: Persona): Promise<void> {
+  await SessionModel.updateMany({ ...sessionFilter(userId, persona), revokedAt: { $exists: false } }, { revokedAt: new Date() });
 }
-export async function getMe(userId: string) {
+export async function getMe(userId: string, persona?: Persona) {
   const user = await UserModel.findById(userId);
   if (!user) throw new NotFoundError('User not found');
+
+  if (actsAsCustomer(persona, user.role)) {
+    // Customer session on a staff number: only what a customer sees — no
+    // staff role, branch, vendor or Menu Access (lib/customerPersona).
+    const grants = await RolePermissionModel.find({ role: 'CUSTOMER' }).lean();
+    const permissions: Record<string, Record<string, DataScope>> = {};
+    for (const g of grants) {
+      permissions[g.module] = permissions[g.module] ?? {};
+      permissions[g.module][g.action] = g.dataScope;
+    }
+    return {
+      _id: user._id,
+      name: user.name,
+      mobile: user.mobile,
+      email: user.email,
+      role: 'CUSTOMER',
+      status: user.status,
+      persona: 'CUSTOMER' as const,
+      permissions,
+    };
+  }
 
   const grants = await RolePermissionModel.find({ role: user.role }).lean();
   const permissions: Record<string, Record<string, DataScope>> = {};
