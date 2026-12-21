@@ -207,7 +207,7 @@ async function resolveAssigneeNames(
 export async function getServiceRequest(id: string) {
   const sr = await ServiceRequestModel.findById(id)
     .populate<{ customerId: { name: string; contacts: { mobile: string; isPrimary: boolean }[] } }>('customerId', 'name contacts')
-    .populate<{ serviceId: { name: string; mandatoryChecklist: string[] } }>('serviceId', 'name mandatoryChecklist')
+    .populate<{ serviceId: { name: string; mandatoryChecklist: string[]; requiredImages?: { before?: number; after?: number } } }>('serviceId', 'name mandatoryChecklist requiredImages')
     .populate<{ createdBy: { name: string } }>('createdBy', 'name')
     .populate<{
       customerProductId: { brandId: { label: string }; productTypeId: { label: string }; modelNumber?: string; purchaseDate?: Date; warrantyExpiresAt?: Date } | null;
@@ -227,7 +227,7 @@ export async function getServiceRequest(id: string) {
 
   const obj = sr.toObject();
   const customer = obj.customerId as unknown as { _id: Types.ObjectId; name: string; contacts: { mobile: string; isPrimary: boolean }[] } | null;
-  const service = obj.serviceId as unknown as { _id: Types.ObjectId; name: string; mandatoryChecklist?: string[] } | null;
+  const service = obj.serviceId as unknown as { _id: Types.ObjectId; name: string; mandatoryChecklist?: string[]; requiredImages?: { before?: number; after?: number } } | null;
   const createdByUser = obj.createdBy as unknown as { name: string } | null;
   const customerProduct = obj.customerProductId as unknown as {
     brandId: { label: string };
@@ -242,7 +242,9 @@ export async function getServiceRequest(id: string) {
     customerId: customer?._id,
     serviceId: service?._id,
     customer: customer ? { name: customer.name, mobile: customer.contacts.find((c) => c.isPrimary)?.mobile ?? customer.contacts[0]?.mobile } : null,
-    service: service ? { _id: service._id, name: service.name, mandatoryChecklist: service.mandatoryChecklist ?? [] } : null,
+    // What SERVICE_COMPLETED will insist on, so the app can ask for it up
+    // front instead of failing after the customer has signed.
+    service: service ? { _id: service._id, name: service.name, mandatoryChecklist: service.mandatoryChecklist ?? [], requiredImages: { before: service.requiredImages?.before ?? 0, after: service.requiredImages?.after ?? 0 } } : null,
     createdByName: createdByUser?.name ?? null,
     customerProduct: customerProduct
       ? {
