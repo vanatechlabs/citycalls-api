@@ -10,6 +10,14 @@ const addressSchema = z.object({
   pinCode: z.string().min(4),
   country: z.string().default('India'),
   isDefault: z.boolean().default(false),
+  // Map pin from the customer app's "use current location"; kept out of the
+  // landmark so the customer can type their own.
+  geo: z
+    .object({
+      lat: z.number().min(-90).max(90),
+      lng: z.number().min(-180).max(180),
+    })
+    .optional(),
 });
 
 const contactSchema = z.object({
