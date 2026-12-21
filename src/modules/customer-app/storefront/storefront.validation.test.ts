@@ -1,0 +1,39 @@
+import { createThemeSchema } from './storefront.validation';
+import { STORE_EFFECTS, STORE_THEME_BASES } from './storefront.model';
+
+// The festival calendar in admin (storefrontPresets.ts) schedules these looks
+// straight from its presets, and the app draws every effect
+// (customer-mobile festive_effects.dart) — all three lists must agree.
+describe('festival themes', () => {
+  const festival = (base: string, effects: string[]) => createThemeSchema.safeParse({
+    key: `${base}-2027`,
+    name: `${base} 2027`,
+    base,
+    effects,
+    festive: true,
+    startsAt: '2027-10-26T00:00:00+05:30',
+    endsAt: '2027-11-01T23:59:00+05:30',
+  });
+
+  it('accepts every Indian festival look with its effects', () => {
+    expect(festival('eid', ['crescent', 'lanterns', 'stars']).success).toBe(true);
+    expect(festival('sankranti', ['kites']).success).toBe(true);
+    expect(festival('diwali', ['fireworks', 'fairyLights', 'diyas']).success).toBe(true);
+    expect(festival('holi', ['gulal', 'confetti']).success).toBe(true);
+    expect(festival('rakhi', ['hearts', 'sparkles']).success).toBe(true);
+    for (const base of ['janmashtami', 'ganesh', 'onam', 'navratri']) {
+      expect(festival(base, ['petals', 'garland', 'balloons']).success).toBe(true);
+    }
+  });
+
+  it('allows all effects together but nothing unknown', () => {
+    expect(festival('newyear', [...STORE_EFFECTS]).success).toBe(true);
+    expect(festival('newyear', ['laser']).success).toBe(false);
+    expect(festival('pongal', []).success).toBe(false);
+  });
+
+  it('lists 13 festivals besides the three everyday looks', () => {
+    expect(STORE_THEME_BASES.filter((base) => !['classic', 'clappro', 'higlow'].includes(base))).toHaveLength(13);
+    expect(STORE_EFFECTS).toHaveLength(16);
+  });
+});
