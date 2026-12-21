@@ -531,7 +531,9 @@ export async function updateStatus(id: string, toStatus: ServiceRequestStatus, a
 
   emitServiceRequestStatusChanged(id, { serviceRequestId: id, fromStatus, toStatus });
   if (!meta.quiet) {
-    await trigger(`SERVICE_REQUEST_${toStatus}`, {
+    // Customer message goes out after the reply (trigger never throws here),
+    // so the technician's button doesn't wait on WhatsApp/SMS/email.
+    void trigger(`SERVICE_REQUEST_${toStatus}`, {
       recipient: { customerId: sr.customerId.toString() },
       variables: { serviceRequestId: id, number: sr.number, status: toStatus },
     });
@@ -587,7 +589,9 @@ export async function rescheduleServiceRequest(id: string, input: RescheduleInpu
   });
 
   emitServiceRequestStatusChanged(id, { serviceRequestId: id, fromStatus, toStatus: 'RESCHEDULED' });
-  await trigger('SERVICE_REQUEST_RESCHEDULED', {
+  // Customer message goes out after the reply (trigger never throws here),
+  // so the technician's button doesn't wait on WhatsApp/SMS/email.
+  void trigger('SERVICE_REQUEST_RESCHEDULED', {
     recipient: { customerId: sr.customerId.toString() },
     variables: { serviceRequestId: id, status: 'RESCHEDULED' },
   });

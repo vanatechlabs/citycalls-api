@@ -209,7 +209,9 @@ export async function shareInvoice(id: string, channels: string[], actor: Access
   invoice.sentVia = channels;
   await invoice.save();
 
-  await trigger('INVOICE_GENERATED', {
+  // Customer message goes out after the reply (trigger never throws here),
+  // so the technician's button doesn't wait on WhatsApp/SMS/email.
+  void trigger('INVOICE_GENERATED', {
     recipient: { customerId: invoice.customerId.toString() },
     variables: { invoiceId: id, number: invoice.number, total: invoice.total },
   });

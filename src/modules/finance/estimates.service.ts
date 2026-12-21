@@ -115,7 +115,9 @@ export async function createEstimate(input: CreateEstimateInput, actor: AccessTo
     } catch (err) {
       console.error('[estimate] pdf for self-approved estimate failed', err);
     }
-    await trigger('ESTIMATE_CONFIRMED', {
+    // Customer message goes out after the reply (trigger never throws here),
+    // so the technician's button doesn't wait on WhatsApp/SMS/email.
+    void trigger('ESTIMATE_CONFIRMED', {
       recipient: { customerId: estimate.customerId.toString() },
       variables: { estimateId: estimate._id.toString(), number: estimate.number, total: estimate.total },
     });
@@ -188,7 +190,9 @@ export async function shareEstimate(id: string, channels: string[], actor: Acces
   estimate.sentVia = channels;
   await saveEstimateWithSync(estimate, actor);
 
-  await trigger('ESTIMATE_SHARED', {
+  // Customer message goes out after the reply (trigger never throws here),
+  // so the technician's button doesn't wait on WhatsApp/SMS/email.
+  void trigger('ESTIMATE_SHARED', {
     recipient: { customerId: estimate.customerId.toString() },
     variables: { estimateId: id, number: estimate.number, total: estimate.total },
   });

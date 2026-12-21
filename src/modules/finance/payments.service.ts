@@ -89,7 +89,9 @@ async function recordCollection(invoiceId: string, input: RecordPaymentInput, ac
     newValue: { receiptId: receipt._id, amount: input.amount, newStatus: invoice.status },
   });
 
-  await trigger('PAYMENT_RECEIVED', {
+  // Customer message goes out after the reply (trigger never throws here),
+  // so the technician's button doesn't wait on WhatsApp/SMS/email.
+  void trigger('PAYMENT_RECEIVED', {
     recipient: { customerId: invoice.customerId.toString() },
     variables: { invoiceId, receiptNumber: number, amount: input.amount },
   });
