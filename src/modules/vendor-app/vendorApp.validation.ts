@@ -76,6 +76,8 @@ export const updateConfigSchema = z.object({
   supportWhatsapp: z.string().trim().regex(/^(\+91)?[6-9]\d{9}$|^$/, 'Enter a 10-digit number').optional(),
   signupsOpen: z.boolean().optional(),
   banners: z.array(bannerSchema).max(8).optional(),
+  themeMode: z.enum(['SAME_AS_CUSTOMER', 'PICK', 'OFF']).optional(),
+  themeKeys: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
 });
 
 export const bulkApproveSchema = z.object({

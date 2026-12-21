@@ -32,7 +32,16 @@ const MENU_GRANTS: { key: string; module: string; actions: string[] }[] = [
   { key: 'Workforce::Employees', module: 'employees', actions: USE },
   { key: 'Workforce::Availability', module: 'employees', actions: USE },
   { key: 'Workforce::Vendors', module: 'vendors', actions: [...USE, 'viewFinancial'] },
-  { key: 'Vendor App::*', module: 'vendors', actions: [...USE, 'viewFinancial'] },
+  // Vendor App holds the whole field force — staff, partner vendors and the
+  // teams mixing both — so each menu brings only its own module.
+  { key: 'Vendor App::Employees', module: 'employees', actions: USE },
+  { key: 'Vendor App::Availability', module: 'employees', actions: USE },
+  { key: 'Vendor App::Teams', module: 'organization', actions: USE },
+  ...['Vendors', 'Partner Requests', 'KYC Review', 'Coverage Map', 'App Themes', 'App Settings'].map((menu) => ({
+    key: `Vendor App::${menu}`, module: 'vendors', actions: USE,
+  })),
+  { key: 'Vendor App::Payouts', module: 'vendors', actions: [...USE, 'viewFinancial'] },
+  { key: 'Vendor App::Vendors', module: 'vendors', actions: ['viewFinancial'] },
   { key: 'Vendor App::Live Technicians', module: 'serviceRequests', actions: ['view', 'assign'] },
   { key: 'Finance::*', module: 'finance', actions: [...USE, 'viewFinancial'] },
   { key: 'Quality Assurance::Happy Calls', module: 'happyCalls', actions: USE },

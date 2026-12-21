@@ -87,6 +87,9 @@ export interface IVendorAppBanner {
   order: number;
 }
 
+export const VENDOR_THEME_MODES = ['SAME_AS_CUSTOMER', 'PICK', 'OFF'] as const;
+export type VendorThemeMode = (typeof VENDOR_THEME_MODES)[number];
+
 export interface IVendorAppConfig extends Document {
   key: 'default';
   acceptMinutes?: number;
@@ -94,6 +97,10 @@ export interface IVendorAppConfig extends Document {
   supportWhatsapp?: string;
   signupsOpen: boolean;
   banners: IVendorAppBanner[];
+  // Festival look of the partner app: the customer app's festival themes
+  // as they are, only the ones picked here, or none.
+  themeMode: VendorThemeMode;
+  themeKeys: string[];
   updatedBy?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -116,6 +123,8 @@ const vendorAppConfigSchema = new Schema<IVendorAppConfig>(
         order: { type: Number, default: 0 },
       },
     ],
+    themeMode: { type: String, enum: VENDOR_THEME_MODES, default: 'SAME_AS_CUSTOMER' },
+    themeKeys: { type: [String], default: [] },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true },

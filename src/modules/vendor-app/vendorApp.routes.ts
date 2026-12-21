@@ -51,6 +51,10 @@ router.get('/public/vendor-app/info', publicApiRateLimit, handle(async (_req, re
   sendSuccess(res, await service.getPublicVendorAppInfo(), 'Partner app info');
 }));
 
+router.get('/public/vendor-app/theme', publicApiRateLimit, handle(async (_req, res) => {
+  sendSuccess(res, await service.getPublicVendorAppTheme(), 'Partner app theme');
+}));
+
 router.post('/public/vendor-signups', publicBookingRateLimit, validate(vendorSignupSchema), handle(async (req, res) => {
   sendSuccess(res, await service.createVendorSignup(req.body), 'Thanks! Our partner team will call you within 2 working days.', null, 201);
 }));

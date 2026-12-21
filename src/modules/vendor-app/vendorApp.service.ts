@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { Types } from 'mongoose';
-import { FieldLocationModel, VendorSignupModel, VendorAppConfigModel, IVendorAppBanner } from './vendorApp.model';
+import { FieldLocationModel, VendorSignupModel, VendorAppConfigModel, IVendorAppBanner, VendorThemeMode } from './vendorApp.model';
+import { getPublicStorefront } from '../customer-app/storefront/storefront.service';
 import { getOrCreateVendorAppConfig, refreshVendorAppConfigCache } from './vendorAppConfig';
 import { EmployeeModel } from '../employees/employees.model';
 import { VendorModel, VendorTechnicianModel, KYC_ITEMS, KycItem, KycStatus } from '../vendors/vendors.model';
@@ -620,7 +621,7 @@ export async function getVendorAppConfigForAdmin() {
 
 export async function updateVendorAppConfig(input: {
   acceptMinutes?: number | null; supportPhone?: string; supportWhatsapp?: string; signupsOpen?: boolean;
-  banners?: Omit<IVendorAppBanner, '_id'>[];
+  banners?: Omit<IVendorAppBanner, '_id'>[]; themeMode?: VendorThemeMode; themeKeys?: string[];
 }, actor: AccessTokenPayload) {
   await getOrCreateVendorAppConfig();
   const set: Record<string, unknown> = { updatedBy: actor.sub };
@@ -631,6 +632,8 @@ export async function updateVendorAppConfig(input: {
   if (input.supportWhatsapp !== undefined) set.supportWhatsapp = input.supportWhatsapp;
   if (input.signupsOpen !== undefined) set.signupsOpen = input.signupsOpen;
   if (input.banners) set.banners = input.banners.map((b, i) => ({ ...b, order: b.order ?? i }));
+  if (input.themeMode !== undefined) set.themeMode = input.themeMode;
+  if (input.themeKeys !== undefined) set.themeKeys = [...new Set(input.themeKeys)];
   const config = await VendorAppConfigModel.findOneAndUpdate(
     { key: 'default' },
     { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
@@ -650,6 +653,22 @@ export async function getVendorAppConfigForApp() {
     banners: (config?.banners ?? []).filter((b) => b.active).sort((a, b) => a.order - b.order)
       .map((b) => ({ id: b._id?.toString(), tag: b.tag, title: b.title, body: b.body, imageUrl: b.imageUrl ?? null })),
   };
+}
+
+/**
+ * Public: the festival looks the partner app wears, in the customer app's
+ * storefront festival shape (StoreTheme.fromJson), so both apps share one
+ * theme library designed under Customer App → App Themes.
+ */
+export async function getPublicVendorAppTheme(now = new Date()) {
+  const [config, storefront] = await Promise.all([
+    VendorAppConfigModel.findOne({ key: 'default' }).select('themeMode themeKeys').lean(),
+    getPublicStorefront(now),
+  ]);
+  const mode: VendorThemeMode = config?.themeMode ?? 'SAME_AS_CUSTOMER';
+  const picked = new Set(config?.themeKeys ?? []);
+  const festivals = mode === 'OFF' ? [] : mode === 'PICK' ? storefront.festivals.filter((f) => picked.has(f.id)) : storefront.festivals;
+  return { mode, festivals, autoFestivals: false, serverTime: now.toISOString() };
 }
 
 /** Public: lets the login screen show or hide "Become a partner". */
