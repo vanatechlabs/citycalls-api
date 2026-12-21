@@ -205,11 +205,19 @@ export async function processSyncBatch(serviceRequestId: string, actions: SyncAc
       results.push({ idempotencyKey: action.idempotencyKey, actionType: action.actionType, status: applied ? 'APPLIED' : replayRejected ? 'REJECTED' : 'REPLAYED', message });
       if (applied && action.actionType === 'STATUS_CHANGE') {
         const toStatus = action.payload.toStatus as ServiceRequestStatus;
-        emitServiceRequestStatusChanged(serviceRequestId, { serviceRequestId, fromStatus: fromStatus!, toStatus });
-        await logActivity({ entityType: 'SERVICE_REQUEST', entityId: serviceRequestId, user: actor, action: 'STATUS_CHANGED', module: 'service-requests', oldValue: { status: fromStatus }, newValue: { status: toStatus } }).catch(error => console.error('[sync] status audit failed', error));
-        await recordAssigneeDecision(serviceRequestId, fromStatus!, toStatus, actor, action.payload.reason as string | undefined).catch(error => console.error('[sync] decision record failed', error));
-        const job = await ServiceRequestModel.findById(serviceRequestId);
-        if (job) await trigger(`SERVICE_REQUEST_${toStatus}`, { recipient: { customerId: job.customerId.toString() }, variables: { serviceRequestId, number: job.number, status: toStatus } }).catch(error => console.error('[sync] status notification failed', error));
+        const from = fromStatus!;
+        const reason = action.payload.reason as string | undefined;
+        emitServiceRequestStatusChanged(serviceRequestId, { serviceRequestId, fromStatus: from, toStatus });
+        // The status is committed; audit, the office decision record and the
+        // customer WhatsApp/SMS/email run after the reply instead of holding
+        // the technician's button (a slow WhatsApp API used to cost every
+        // step several seconds, sometimes the whole receive timeout).
+        void (async () => {
+          await logActivity({ entityType: 'SERVICE_REQUEST', entityId: serviceRequestId, user: actor, action: 'STATUS_CHANGED', module: 'service-requests', oldValue: { status: from }, newValue: { status: toStatus } }).catch(error => console.error('[sync] status audit failed', error));
+          await recordAssigneeDecision(serviceRequestId, from, toStatus, actor, reason).catch(error => console.error('[sync] decision record failed', error));
+          const job = await ServiceRequestModel.findById(serviceRequestId).select('customerId number').lean();
+          if (job?.customerId) await trigger(`SERVICE_REQUEST_${toStatus}`, { recipient: { customerId: job.customerId.toString() }, variables: { serviceRequestId, number: job.number, status: toStatus } });
+        })().catch(error => console.error('[sync] status side effects failed', error));
       }
     } catch (err) {
       if (!(err instanceof AppError) && !(err instanceof ZodError)) throw err;
