@@ -6,6 +6,7 @@ import { NotFoundError, ForbiddenError, ConflictError } from '../../lib/errors';
 import { logActivity } from '../../lib/auditLog';
 import { emitGateAccessChanged, emitServiceRequestAssigned } from '../../realtime';
 import { trigger } from '../../lib/notifications';
+import { AWAITING_ACCEPT, acceptDueFrom } from '../../lib/jobAcceptance';
 
 export async function allocateVendorTechnician(jobId: string, technicianUserId: string | null, actor: AccessTokenPayload, reason?: string) {
   const job = await ServiceRequestModel.findById(jobId).select('+gateAccess +gateArrival');
@@ -28,7 +29,12 @@ export async function allocateVendorTechnician(jobId: string, technicianUserId: 
   const updated = await ServiceRequestModel.findOneAndUpdate(
     { _id: jobId, updatedAt: job.updatedAt },
     {
-      $set: { vendorTechnicianUserId: technicianUserId },
+      // Handing a still-unanswered job to a technician gives them a fresh
+      // accept window (lib/jobAcceptance), not the vendor's leftover minutes.
+      $set: {
+        vendorTechnicianUserId: technicianUserId,
+        ...(technicianUserId && (AWAITING_ACCEPT as readonly string[]).includes(job.status) ? { acceptDueAt: acceptDueFrom() } : {}),
+      },
       $unset: { gateAccess: 1, gateArrival: 1 },
     },
     { new: true },

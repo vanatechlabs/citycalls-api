@@ -23,6 +23,9 @@ describe('Vendor owner onboards technicians from the field app', () => {
     const vendor = await VendorModel.create({ companyName: 'Cool Fix', commissionModel: 'FIXED' });
     const other = await VendorModel.create({ companyName: 'Other', commissionModel: 'FIXED' });
     const owner: AccessTokenPayload = { sub: new Types.ObjectId().toString(), role: 'VENDOR_OWNER', vendorId: vendor.id };
+    // The auth middleware loads the live account on every request, so the
+    // owner must exist and be active (a token alone is not enough).
+    await UserModel.create({ _id: owner.sub, name: 'Owner', mobile: '9876500099', passwordHash: 'unused', role: 'VENDOR_OWNER', vendorId: vendor.id, status: 'ACTIVE' });
     const path = `/api/v1/vendors/${vendor.id}/technicians`;
 
     const created = await request(app).post(path + '/invite').set('Authorization', auth(owner))
