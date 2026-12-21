@@ -1,5 +1,8 @@
 import { BranchModel, SubBranchModel, TeamModel } from './organization.model';
-import { NotFoundError } from '../../lib/errors';
+import { NotFoundError, ConflictError } from '../../lib/errors';
+import { EmployeeModel } from '../employees/employees.model';
+import { UserModel } from '../users/users.model';
+import { VendorModel } from '../vendors/vendors.model';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 import { DataScope } from '../users/users.types';
 import { AccessTokenPayload } from '../../lib/jwt';
@@ -98,17 +101,76 @@ export async function listTeams(branchId: string | undefined, params: ListParams
   return { items, meta: buildPaginationMeta(params.page, params.limit, total) };
 }
 
-export async function createTeam(data: Record<string, unknown>) {
-  return TeamModel.create(data);
+interface TeamInput {
+  branchId?: string;
+  subBranchId?: string;
+  leadId?: string;
+  memberIds?: string[];
+  vendorIds?: string[];
+  [key: string]: unknown;
 }
 
-export async function updateTeam(id: string, data: Record<string, unknown>) {
-  const team = await TeamModel.findByIdAndUpdate(id, data, { new: true, runValidators: true });
+const uniq = (ids: string[] = []) => [...new Set(ids.map(String))];
+
+// Members are employees' user ids from the team's own branch; vendors are any
+// active, non-blacklisted partner company. The lead must be one of the members.
+async function assertTeamMembers(branchId: string, input: { leadId?: string; memberIds: string[]; vendorIds: string[] }) {
+  if (input.memberIds.length) {
+    const employees = await EmployeeModel.find({ userId: { $in: input.memberIds }, branchId, active: true }).select('userId').lean();
+    if (employees.length !== input.memberIds.length) throw new ConflictError('Every member must be an active employee of this branch', 'TEAM_MEMBER_INVALID');
+  }
+  if (input.vendorIds.length) {
+    const vendors = await VendorModel.countDocuments({ _id: { $in: input.vendorIds }, active: true, blacklisted: { $ne: true } });
+    if (vendors !== input.vendorIds.length) throw new ConflictError('Every vendor must be active and not blacklisted', 'TEAM_VENDOR_INVALID');
+  }
+  if (input.leadId && !input.memberIds.includes(input.leadId)) throw new ConflictError('The team lead must be one of the members', 'TEAM_LEAD_NOT_MEMBER');
+}
+
+// Employee.teamId / User.teamId drive TEAM data scope and team job alerts, so
+// they follow the member list: joined members point here, removed ones clear.
+async function syncTeamMembership(teamId: string, memberIds: string[], previous: string[] = []) {
+  const removed = previous.filter((id) => !memberIds.includes(id));
+  if (memberIds.length) {
+    await EmployeeModel.updateMany({ userId: { $in: memberIds } }, { $set: { teamId } });
+    await UserModel.updateMany({ _id: { $in: memberIds } }, { $set: { teamId } });
+  }
+  if (removed.length) {
+    await EmployeeModel.updateMany({ userId: { $in: removed }, teamId }, { $unset: { teamId: 1 } });
+    await UserModel.updateMany({ _id: { $in: removed }, teamId }, { $unset: { teamId: 1 } });
+  }
+}
+
+export async function createTeam(data: TeamInput) {
+  const memberIds = uniq(data.memberIds);
+  const vendorIds = uniq(data.vendorIds);
+  if (!data.branchId) throw new ConflictError('Choose a branch for the team');
+  const clean = { ...data, leadId: data.leadId || undefined, subBranchId: data.subBranchId || undefined };
+  await assertTeamMembers(data.branchId, { leadId: clean.leadId, memberIds, vendorIds });
+  const team = await TeamModel.create({ ...clean, memberIds, vendorIds });
+  await syncTeamMembership(team.id, memberIds);
+  return team;
+}
+
+export async function updateTeam(id: string, data: TeamInput) {
+  const before = await TeamModel.findById(id).lean();
+  if (!before) throw new NotFoundError('Team not found');
+  const memberIds = data.memberIds ? uniq(data.memberIds) : before.memberIds.map(String);
+  const vendorIds = data.vendorIds ? uniq(data.vendorIds) : (before.vendorIds ?? []).map(String);
+  const leadId = data.leadId !== undefined ? data.leadId || undefined : before.leadId?.toString();
+  const branchId = data.branchId ?? before.branchId.toString();
+  await assertTeamMembers(branchId, { leadId, memberIds, vendorIds });
+  const update: Record<string, unknown> = { ...data, memberIds, vendorIds };
+  const unset: Record<string, 1> = {};
+  if (data.leadId === '') { delete update.leadId; unset.leadId = 1; }
+  if (data.subBranchId === '') { delete update.subBranchId; unset.subBranchId = 1; }
+  const team = await TeamModel.findByIdAndUpdate(id, { $set: update, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { new: true, runValidators: true });
   if (!team) throw new NotFoundError('Team not found');
+  await syncTeamMembership(id, memberIds, before.memberIds.map(String));
   return team;
 }
 
 export async function deleteTeam(id: string) {
   const team = await TeamModel.findByIdAndDelete(id);
   if (!team) throw new NotFoundError('Team not found');
+  await syncTeamMembership(id, [], team.memberIds.map(String));
 }

@@ -27,6 +27,8 @@ export interface IEstimate extends Document {
   cancelReason?: string;
   approvedBy?: Schema.Types.ObjectId;
   approvedAt?: Date;
+  /** Raised by a partner vendor in the field: approved on creation, no office or app step. */
+  selfApproved?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -37,6 +39,7 @@ const estimateSchema = new Schema<IEstimate>(
     kind: { type: String, enum: ['PRIMARY', 'ADDITIONAL'], default: 'PRIMARY' },
     status: { type: String, enum: ESTIMATE_STATUSES, default: 'DRAFT' },
     validUntil: { type: Date },
+    selfApproved: { type: Boolean },
   },
   { timestamps: true }
 );

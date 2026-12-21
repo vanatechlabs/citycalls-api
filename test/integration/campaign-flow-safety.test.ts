@@ -10,6 +10,7 @@ import { CampaignModel } from '../../src/modules/marketing/campaigns.model';
 import { CampaignRecipientModel } from '../../src/modules/marketing/campaignRecipients.model';
 import { CustomerModel } from '../../src/modules/customers/customers.model';
 import { NotificationTemplateModel } from '../../src/modules/notifications/notificationTemplates.model';
+import { UserModel } from '../../src/modules/users/users.model';
 import { sendCampaignNow, processQueuedCampaignRecipients, queueDueScheduledCampaigns } from '../../src/modules/marketing/campaigns.service';
 import { runCampaignSchedulerOnce } from '../../src/jobs/campaignScheduler';
 import { assertFileAllowed } from '../../src/lib/fileStorage';
@@ -40,6 +41,9 @@ describe('Campaign HTTP, transaction, scheduler and provider-boundary flow', () 
     await mongoose.connect(db.getUri());
     await Promise.all([CampaignModel.init(), CampaignRecipientModel.init(), CustomerModel.init(), NotificationTemplateModel.init()]);
     aisensy.enabled = true; aisensy.apiKey = 'test-key-never-sent';
+    // The auth middleware loads the live account on every request, so the
+    // signed-in admin must exist and be active — a token alone gets a 401.
+    await UserModel.create({ _id: actor.sub, name: 'Campaign Admin', mobile: '9000099999', passwordHash: 'unused', role: 'SUPER_ADMIN', status: 'ACTIVE' });
     token = signAccessToken(actor);
     global.fetch = provider;
   });

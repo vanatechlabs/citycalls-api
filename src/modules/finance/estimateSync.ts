@@ -44,7 +44,10 @@ export async function recoverEstimateStatus(estimateId: string) {
       // Recovery is based on an already-authorized document state, not client-supplied transitions.
       const actor = { ...(task.actor as AccessTokenPayload), role: 'SUPER_ADMIN' as const };
       for (let i = Math.max(0, current + 1); i <= Math.min(target, stages.length - 1); i++) {
-        await updateStatus(job.id, stages[i], actor, { reason: `Automatic recovery from estimate ${estimate.number} (${estimate.status})` });
+        // A vendor's estimate is approved on creation: the in-between "waiting
+        // for approval" steps must not message the customer.
+        const quiet = !!estimate.selfApproved && i < Math.min(target, stages.length - 1);
+        await updateStatus(job.id, stages[i], actor, { reason: `Automatic recovery from estimate ${estimate.number} (${estimate.status})`, quiet });
       }
     }
     await EstimateSyncModel.updateOne({ _id: task._id, updatedAt: task.updatedAt }, { $set: { completedAt: new Date() }, $unset: { lastError: 1 } });

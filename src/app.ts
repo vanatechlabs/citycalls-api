@@ -26,6 +26,7 @@ import documentRoutes from './modules/finance/document.routes';
 import estimateRecoveryRoutes from './modules/finance/estimateRecovery.routes';
 import gatewayRoutes, { gatewayWebhook } from './modules/finance/gatewayPayments.routes';
 import vendorFinanceRoutes from './modules/vendors/vendorFinance.routes';
+import vendorAppRoutes from './modules/vendor-app/vendorApp.routes';
 import happyCallsRoutes from './modules/follow-up/happyCalls.routes';
 import notificationsRoutes from './modules/notifications/notifications.routes';
 import campaignsRoutes from './modules/marketing/campaigns.routes';
@@ -127,6 +128,7 @@ export function createApp(): Application {
   app.use('/api/v1', estimateRecoveryRoutes);
   app.use('/api/v1', gatewayRoutes);
   app.use('/api/v1', vendorFinanceRoutes);
+  app.use('/api/v1', vendorAppRoutes);
   app.use('/api/v1', happyCallsRoutes);
   app.use('/api/v1', notificationsRoutes);
   app.use('/api/v1', campaignsRoutes);

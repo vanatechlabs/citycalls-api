@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
+
 export const workingHoursSchema = z.object({
   day: z.number().min(0).max(6),
   openTime: z.string().optional(),
@@ -88,7 +90,8 @@ export const createTeamSchema = z.object({
   subBranchId: z.string().optional(),
   name: z.string().min(2),
   leadId: z.string().optional(),
-  memberIds: z.array(z.string()).default([]),
+  memberIds: z.array(objectId).max(200).default([]),
+  vendorIds: z.array(objectId).max(100).default([]),
 });
 
 // Explicit (not createTeamSchema.partial()) — same defaults-under-
@@ -99,7 +102,9 @@ export const updateTeamSchema = z.object({
   subBranchId: z.string().optional(),
   name: z.string().min(2).optional(),
   leadId: z.string().optional(),
-  memberIds: z.array(z.string()).optional(),
+  memberIds: z.array(objectId).max(200).optional(),
+  vendorIds: z.array(objectId).max(100).optional(),
+  active: z.boolean().optional(),
 });
 
 export const listQuerySchema = z.object({

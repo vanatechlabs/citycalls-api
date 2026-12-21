@@ -20,6 +20,10 @@ export const serviceNotificationDefaults: Record<string, Array<{
     { channel: 'IN_APP', bodyTemplate: 'Payout {{number}} of {{amount}} has been sent. UTR {{utr}}.', variables: ['number', 'amount', 'utr'] },
     { channel: 'PUSH', bodyTemplate: 'Payout {{number}} of {{amount}} has been sent. UTR {{utr}}.', variables: ['number', 'amount', 'utr'] },
   ],
+  ESTIMATE_CONFIRMED: [
+    { channel: 'IN_APP', bodyTemplate: 'Repair estimate {{number}} of Rs {{total}} for your booking is confirmed. Work starts now.', variables: ['number', 'total'] },
+    { channel: 'PUSH', bodyTemplate: 'Repair estimate {{number}} of Rs {{total}} for your booking is confirmed. Work starts now.', variables: ['number', 'total'] },
+  ],
   SERVICE_REQUEST_CREATED: [
     { channel: 'WHATSAPP', bodyTemplate: 'Your service booking {{number}} has been received.', variables: ['firstName', 'serviceName', 'problem', 'slot', 'number'] },
     { channel: 'IN_APP', bodyTemplate: 'Your service booking {{number}} has been received.', variables: ['number'] },

@@ -3,6 +3,7 @@ import { ServiceRequestModel } from '../service-requests/serviceRequests.model';
 import { EstimateModel } from './estimates.model';
 import { assertFinanceAccess, assertFinanceStaff, financeFilter } from './financeAccess';
 import { InvoiceModel } from './invoices.model';
+import { ProformaInvoiceModel } from './proformaInvoices.model';
 import * as proformaService from './proformaInvoices.service';
 import { resolveGstStates } from './estimates.service';
 import { computeDocumentTotals } from '../../lib/financialTotals';
@@ -140,6 +141,11 @@ export async function createDirectInvoice(input: CreateDirectInvoiceInput, actor
     status: 'ISSUED' as const,
   };
   const invoice = input.serviceRequestId ? await InvoiceModel.findOneAndUpdate({ serviceRequestId: input.serviceRequestId, status: { $ne: 'CANCELLED' } }, { $setOnInsert: invoiceData }, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }) : await InvoiceModel.create(invoiceData);
+
+  // The final invoice supersedes any bill still waiting in the customer's app.
+  if (input.serviceRequestId) {
+    await ProformaInvoiceModel.updateMany({ serviceRequestId: input.serviceRequestId, status: { $in: ['DRAFT', 'SHARED', 'ACCEPTED'] } }, { $set: { status: 'CANCELLED' } });
+  }
 
   await logActivity({
     entityType: 'INVOICE',

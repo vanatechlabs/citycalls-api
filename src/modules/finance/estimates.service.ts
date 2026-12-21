@@ -45,6 +45,8 @@ async function resolveGstStates(branchId: string, customerId: string): Promise<{
   return { branchState, customerState };
 }
 
+const VENDOR_FIELD_ROLES = ['VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_TECHNICIAN'];
+
 export async function createEstimate(input: CreateEstimateInput, actor: AccessTokenPayload) {
   assertFinanceStaff(actor);
   await assertFinanceAccess(input, actor);
@@ -54,6 +56,12 @@ export async function createEstimate(input: CreateEstimateInput, actor: AccessTo
     if (await InvoiceModel.exists({ serviceRequestId: input.serviceRequestId, status: { $ne: 'CANCELLED' } })) throw new ConflictError('Invoice already issued. Use a debit/credit note or a new request.', 'INVOICE_ALREADY_ISSUED');
     if (job && (['ESTIMATE_APPROVED', 'WORK_STARTED', 'WORK_IN_PROGRESS', 'ON_HOLD', 'PARTS_PENDING'].includes(job.status) || await EstimateModel.exists({ serviceRequestId: input.serviceRequestId, status: { $in: ['APPROVED', 'CONVERTED'] } }))) kind = 'ADDITIONAL';
     if (!job || job.customerId.toString() !== input.customerId || job.branchId?.toString() !== input.branchId) throw new ConflictError('Estimate must match the booked customer and branch', 'JOB_MISMATCH');
+    // Estimates exist for repairs that need parts. A fixed-price booking is
+    // billed and paid straight from its booked price — field staff never
+    // raise one there (the office still can, for agreed extras).
+    if (isFieldRole(actor.role) && job.bookingPrice && job.bookingPrice.mode !== 'ESTIMATE') {
+      throw new ConflictError('This booking has a fixed price. Create the invoice and collect payment directly — no estimate needed.', 'ESTIMATE_NOT_NEEDED');
+    }
   }
   // Field staff quote parts at the office's catalog price; only office
   // staff may write free-priced lines.
@@ -86,8 +94,32 @@ export async function createEstimate(input: CreateEstimateInput, actor: AccessTo
     validUntil: input.validUntil,
   });
 
+  // A partner vendor's estimate needs no office or customer-app approval:
+  // it is approved the moment they raise it (the customer agrees on site),
+  // so the job can go straight to work and billing.
+  const selfApprove = VENDOR_FIELD_ROLES.includes(actor.role);
+  if (selfApprove) {
+    estimate.status = 'APPROVED';
+    estimate.approvedBy = actor.sub as never;
+    estimate.approvedAt = new Date();
+    estimate.selfApproved = true;
+    estimate.sentVia = ['IN_APP'];
+  }
+
   await saveEstimateWithSync(estimate, actor);
   if (input.serviceRequestId) await ProformaInvoiceModel.updateMany({ serviceRequestId: input.serviceRequestId, status: { $in: ['DRAFT', 'SHARED', 'ACCEPTED'] } }, { $set: { status: 'CANCELLED' } });
+  if (selfApprove) {
+    try {
+      estimate.pdfUrl = await generateDocumentPdf('ESTIMATE', estimate._id.toString());
+      await estimate.save();
+    } catch (err) {
+      console.error('[estimate] pdf for self-approved estimate failed', err);
+    }
+    await trigger('ESTIMATE_CONFIRMED', {
+      recipient: { customerId: estimate.customerId.toString() },
+      variables: { estimateId: estimate._id.toString(), number: estimate.number, total: estimate.total },
+    });
+  }
   await logActivity({
     entityType: 'ESTIMATE',
     entityId: estimate._id.toString(),
@@ -146,6 +178,9 @@ export async function shareEstimate(id: string, channels: string[], actor: Acces
   assertFinanceStaff(actor);
   await assertFinanceAccess(estimate, actor);
   if (estimate.status === 'SHARED') { await saveEstimateWithSync(estimate, actor); return estimate; }
+  // Already approved on creation (vendor estimate) — nothing left to share.
+  // Older app builds still call share right after creating; answer, don't fail.
+  if (estimate.selfApproved && ['APPROVED', 'CONVERTED'].includes(estimate.status)) return estimate;
   assertValidTransition('ESTIMATE', estimate.status, 'SHARED', actor.role);
 
   estimate.pdfUrl = await generateDocumentPdf('ESTIMATE', id);

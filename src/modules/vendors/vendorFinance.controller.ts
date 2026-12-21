@@ -90,3 +90,15 @@ export async function listVendorPayoutsHandler(req: ScopedRequest, res: Response
     next(err);
   }
 }
+
+export async function bulkApproveVendorInvoicesHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    assertNotVendorSelfService(req);
+    const result = await vendorFinanceService.bulkApproveVendorInvoices((req.body as { ids: string[] }).ids, req.user);
+    const msg = result.failed.length ? `${result.approved.length} approved, ${result.failed.length} could not be approved` : `${result.approved.length} invoice${result.approved.length === 1 ? '' : 's'} approved`;
+    sendSuccess(res, result, msg);
+  } catch (err) {
+    next(err);
+  }
+}

@@ -22,6 +22,7 @@ import { addBusinessMinutes } from '../../lib/businessCalendar';
 import { resolvePolicy } from '../../lib/policyResolver';
 import { logActivity } from '../../lib/auditLog';
 import { trigger } from '../../lib/notifications';
+import { saveFieldLocation } from '../vendor-app/vendorApp.service';
 import { addressPoint, distanceMeters } from '../../lib/geoDistance';
 import { emitServiceRequestStatusChanged, emitServiceRequestAssigned, emitTechnicianLocationUpdated } from '../../realtime';
 import { AccessTokenPayload } from '../../lib/jwt';
@@ -461,6 +462,8 @@ export async function deleteServiceRequest(id: string, actor: AccessTokenPayload
 interface StatusChangeMeta {
   reason?: string;
   geo?: { lat: number; lng: number };
+  /** Skip the customer message — for in-between steps the system walks through on its own. */
+  quiet?: boolean;
 }
 function assertNotBeforeScheduledDate(sr: Pick<IServiceRequest, 'scheduledDate' | 'number'>, toStatus: ServiceRequestStatus, actorRole: string): void {
   if (toStatus !== 'TECHNICIAN_EN_ROUTE') return;
@@ -525,10 +528,12 @@ export async function updateStatus(id: string, toStatus: ServiceRequestStatus, a
   await recordAssigneeDecision(id, fromStatus, toStatus, actor, meta.reason);
 
   emitServiceRequestStatusChanged(id, { serviceRequestId: id, fromStatus, toStatus });
-  await trigger(`SERVICE_REQUEST_${toStatus}`, {
-    recipient: { customerId: sr.customerId.toString() },
-    variables: { serviceRequestId: id, number: sr.number, status: toStatus },
-  });
+  if (!meta.quiet) {
+    await trigger(`SERVICE_REQUEST_${toStatus}`, {
+      recipient: { customerId: sr.customerId.toString() },
+      variables: { serviceRequestId: id, number: sr.number, status: toStatus },
+    });
+  }
 
   return sr;
 }
@@ -731,9 +736,22 @@ export async function assignServiceRequest(id: string, input: AssignInput, actor
   }
 
   emitServiceRequestAssigned(id, { serviceRequestId: id, assigneeType: input.assigneeType, assigneeId: input.assigneeId });
-  if (input.assigneeType === 'VENDOR' || input.assigneeType === 'TEAM') {
-    const recipients = await UserModel.find({ [input.assigneeType === 'VENDOR' ? 'vendorId' : 'teamId']: input.assigneeId, status: 'ACTIVE' }).select('_id');
-    for (const recipient of recipients) await trigger('SERVICE_REQUEST_ASSIGNED', { recipient: { userId: recipient._id.toString() }, variables: { serviceRequestId: id } });
+  // A TEAM job is a pool: its employee members, its lead and the owners/
+  // managers of its partner vendors all hear about it, on Push + In-app.
+  // (VENDOR assignees are told once, below — this used to notify them twice.)
+  if (input.assigneeType === 'TEAM') {
+    const team = await TeamModel.findById(input.assigneeId).select('memberIds leadId vendorIds').lean();
+    const recipients = team ? await UserModel.find({
+      status: 'ACTIVE',
+      $or: [
+        { _id: { $in: [...team.memberIds, ...(team.leadId ? [team.leadId] : [])] } },
+        { teamId: team._id },
+        ...((team.vendorIds ?? []).length ? [{ vendorId: { $in: team.vendorIds }, role: { $in: ['VENDOR_OWNER', 'VENDOR_MANAGER'] } }] : []),
+      ],
+    }).select('_id').lean() : [];
+    for (const recipient of recipients) {
+      await trigger('SERVICE_REQUEST_ASSIGNED', { recipient: { userId: recipient._id.toString() }, variables: { serviceRequestId: id }, channels: ['PUSH', 'IN_APP'] });
+    }
   }
 
 
@@ -1217,6 +1235,8 @@ export async function recordLocationPing(
   const destination = addressPoint(sr.addressSnapshot);
   const distance = destination ? Math.round(distanceMeters(geo, destination)) : null;
   emitTechnicianLocationUpdated(serviceRequestId, { serviceRequestId, geo, at: new Date(), distanceMeters: distance });
+  // Last known spot for the office's live panel and dispatch suggestions.
+  await saveFieldLocation(user.sub, geo, serviceRequestId).catch(() => undefined);
 
   let nearbyAlertSent = false;
   if (distance !== null && distance <= NEARBY_RADIUS_M) {

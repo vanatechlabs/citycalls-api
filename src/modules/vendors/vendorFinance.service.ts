@@ -111,6 +111,21 @@ interface CreatePayoutInput {
   vendorInvoiceIds: string[];
 }
 
+/** Approves each pending invoice on its own; one bad invoice never blocks the rest. */
+export async function bulkApproveVendorInvoices(ids: string[], actor: AccessTokenPayload) {
+  const approved: string[] = [];
+  const failed: { id: string; reason: string }[] = [];
+  for (const id of [...new Set(ids)]) {
+    try {
+      await approveVendorInvoice(id, actor);
+      approved.push(id);
+    } catch (err) {
+      failed.push({ id, reason: err instanceof Error ? err.message : 'Could not approve' });
+    }
+  }
+  return { approved, failed };
+}
+
 export async function createVendorPayout(input: CreatePayoutInput, actor: AccessTokenPayload) {
   const ids = [...new Set(input.vendorInvoiceIds)];
   const invoices = await VendorInvoiceModel.find({ _id: { $in: ids }, vendorId: input.vendorId, status: 'APPROVED' });

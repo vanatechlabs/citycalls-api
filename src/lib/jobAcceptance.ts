@@ -4,13 +4,19 @@ import { AssignmentHistoryModel } from '../modules/service-requests/assignmentHi
 import { UserModel } from '../modules/users/users.model';
 import { trigger } from './notifications';
 import { AccessTokenPayload } from './jwt';
+import { cachedAcceptMinutes, refreshVendorAppConfigCache } from '../modules/vendor-app/vendorAppConfig';
 
 // A technician / vendor has a short window to accept a new job. Past it the
 // job goes back to the office (REASSIGNMENT_REQUIRED) and dispatch is told,
 // so a missed alert never leaves a customer waiting.
 
-/** Minutes a field assignee has to accept (env JOB_ACCEPT_MINUTES, default 15). */
+/**
+ * Minutes a field assignee has to accept: the office's value from Vendor App
+ * settings, else env JOB_ACCEPT_MINUTES, else 15.
+ */
 export function acceptWindowMinutes(): number {
+  const fromOffice = cachedAcceptMinutes();
+  if (fromOffice && fromOffice >= 1) return Math.min(fromOffice, 24 * 60);
   const n = Number(process.env.JOB_ACCEPT_MINUTES);
   return Number.isFinite(n) && n >= 1 ? Math.min(n, 24 * 60) : 15;
 }
@@ -118,7 +124,9 @@ export async function runAcceptDeadlineCheck(now = new Date()): Promise<{ expire
 }
 
 export function startAcceptDeadlineInterval(intervalMs = 60_000): NodeJS.Timeout {
+  void refreshVendorAppConfigCache().catch(() => undefined);
   const timer = setInterval(() => {
+    refreshVendorAppConfigCache().catch(() => undefined);
     runAcceptDeadlineCheck().catch(err => console.error('[acceptDeadline] failed', err));
   }, intervalMs);
   timer.unref();

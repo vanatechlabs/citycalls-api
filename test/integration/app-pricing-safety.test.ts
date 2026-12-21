@@ -20,7 +20,7 @@ import { completeVisit, processSyncBatch } from '../../src/modules/field-executi
 import { getProformaInvoice, acceptProformaInvoice, listProformaInvoices } from '../../src/modules/finance/proformaInvoices.service';
 import { recordPayment } from '../../src/modules/finance/payments.service';
 import { createDirectInvoice } from '../../src/modules/finance/invoices.service';
-import { getEstimate } from '../../src/modules/finance/estimates.service';
+import { getEstimate, createEstimate, shareEstimate } from '../../src/modules/finance/estimates.service';
 import { EstimateModel } from '../../src/modules/finance/estimates.model';
 import { AccessTokenPayload, signAccessToken } from '../../src/lib/jwt';
 import { assertSlotAvailable, getAppointmentSlots } from '../../src/modules/appointment-slots/appointmentSlots.service';
@@ -401,6 +401,34 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     expect((await VendorInvoiceModel.findById(inv.id))!.status).toBe('PAID');
     await expect(approveVendorInvoice(inv.id, admin)).rejects.toThrow('Only pending');
     await expect(markPayoutPaid(payout.id, 'DIFFERENT', admin)).rejects.toThrow('another reference');
+  });
+  it('approves a vendor estimate on creation and bills it straight to an invoice', async () => {
+    const vendor = await VendorModel.create({ companyName: 'Field Partner' });
+    const owner: AccessTokenPayload = { sub: new Types.ObjectId().toString(), role: 'VENDOR_OWNER', vendorId: vendor.id };
+    await UserModel.create({ _id: owner.sub, name: 'Owner', mobile: '9000000200', passwordHash: 'unused', role: 'VENDOR_OWNER', vendorId: vendor._id, status: 'ACTIVE' });
+    const sr = await job(repair, { status: 'INSPECTION_COMPLETED', assigneeType: 'VENDOR', assigneeId: vendor._id });
+    const staleBill = await ProformaInvoiceModel.create({ number: 'OLD-BILL', customerId: customer._id, branchId: branch._id, serviceRequestId: sr._id, financialYear: '2026-27', items: [{ description: 'Old', qty: 1, unitPrice: 10, lineTotal: 10 }], subtotal: 10, total: 10, status: 'SHARED' });
+
+    const estimate = await createEstimate({ customerId: customer.id, branchId: branch.id, serviceRequestId: sr.id, items: [{ description: 'Compressor labour', qty: 1, unitPrice: 400 }] }, owner);
+    expect(estimate).toMatchObject({ status: 'APPROVED', selfApproved: true, pdfUrl: '/receipt.pdf' });
+    expect(estimate.approvedBy?.toString()).toBe(owner.sub);
+    expect((await ServiceRequestModel.findById(sr.id))!.status).toBe('ESTIMATE_APPROVED');
+    // An older app build still calls share right after: answered, not refused.
+    expect((await shareEstimate(estimate.id, ['WHATSAPP'], owner)).status).toBe('APPROVED');
+    // Work can start without anyone else approving.
+    await updateStatus(sr.id, 'WORK_STARTED', owner);
+
+    const bill = await createDirectInvoice({ customerId: customer.id, branchId: branch.id, serviceRequestId: sr.id, items: [{ description: 'Approved estimate', qty: 1, unitPrice: 1 }] }, owner);
+    expect(bill.total).toBe(estimate.total);
+    expect(bill.items[0].description).toContain('Compressor labour');
+    expect((await ProformaInvoiceModel.findById(staleBill._id))!.status).toBe('CANCELLED');
+  });
+  it('keeps estimates off fixed-price bookings for field staff', async () => {
+    const vendor = await VendorModel.create({ companyName: 'Field Partner' });
+    const owner: AccessTokenPayload = { sub: new Types.ObjectId().toString(), role: 'VENDOR_OWNER', vendorId: vendor.id };
+    const sr = await job(fixed, { assigneeType: 'VENDOR', assigneeId: vendor._id });
+    await expect(createEstimate({ customerId: customer.id, branchId: branch.id, serviceRequestId: sr.id, items: [{ description: 'Extra', qty: 1, unitPrice: 50 }] }, owner)).rejects.toThrow('fixed price');
+    expect(await EstimateModel.countDocuments()).toBe(0);
   });
   it('requires repair estimate approval before starting work', async () => {
     const sr = await job(repair, { status: 'INSPECTION_COMPLETED' });

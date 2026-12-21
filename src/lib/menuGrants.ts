@@ -32,6 +32,8 @@ const MENU_GRANTS: { key: string; module: string; actions: string[] }[] = [
   { key: 'Workforce::Employees', module: 'employees', actions: USE },
   { key: 'Workforce::Availability', module: 'employees', actions: USE },
   { key: 'Workforce::Vendors', module: 'vendors', actions: [...USE, 'viewFinancial'] },
+  { key: 'Vendor App::*', module: 'vendors', actions: [...USE, 'viewFinancial'] },
+  { key: 'Vendor App::Live Technicians', module: 'serviceRequests', actions: ['view', 'assign'] },
   { key: 'Finance::*', module: 'finance', actions: [...USE, 'viewFinancial'] },
   { key: 'Quality Assurance::Happy Calls', module: 'happyCalls', actions: USE },
   { key: 'Quality Assurance::Reopen Requests', module: 'happyCalls', actions: USE },

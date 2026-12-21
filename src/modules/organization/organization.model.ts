@@ -103,6 +103,9 @@ export interface ITeam extends Document {
   name: string;
   leadId?: Types.ObjectId;
   memberIds: Types.ObjectId[];
+  // Outside partner companies working with this team — dispatch can hand a
+  // team job to one of them, and they hear about team assignments.
+  vendorIds: Types.ObjectId[];
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -115,6 +118,7 @@ const teamSchema = new Schema<ITeam>(
     name: { type: String, required: true, trim: true },
     leadId: { type: Schema.Types.ObjectId, ref: 'User' },
     memberIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    vendorIds: [{ type: Schema.Types.ObjectId, ref: 'Vendor' }],
     active: { type: Boolean, default: true },
   },
   { timestamps: true }

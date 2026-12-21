@@ -1,4 +1,4 @@
-import { VendorModel, VendorTechnicianModel } from './vendors.model';
+import { VendorModel, VendorTechnicianModel, KYC_ITEMS, KycItem } from './vendors.model';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { Types } from 'mongoose';
@@ -56,8 +56,31 @@ export async function createVendor(data: Record<string, unknown>) {
   return VendorModel.create(data);
 }
 
+// A KYC item the office already checked goes back to PENDING when the value
+// it vouched for changes — a verified bank account must not survive an edit.
+const KYC_FIELD_OF: Record<KycItem, (v: Record<string, unknown>) => unknown> = {
+  gst: (v) => v.gst ?? '',
+  pan: (v) => v.pan ?? '',
+  bank: (v) => {
+    const b = (v.bankDetails ?? {}) as Record<string, unknown>;
+    return [b.accountNumber ?? '', b.ifsc ?? '', b.accountHolderName ?? ''].join('|');
+  },
+  agreement: (v) => (v.agreement as Record<string, unknown> | undefined)?.url ?? '',
+};
+
 export async function updateVendor(id: string, data: Record<string, unknown>) {
-  const vendor = await VendorModel.findByIdAndUpdate(id, data, { new: true, runValidators: true });
+  const before = await VendorModel.findById(id).lean();
+  if (!before) throw new NotFoundError('Vendor not found');
+  const merged = { ...before, ...data } as Record<string, unknown>;
+  const reset: Record<string, unknown> = {};
+  for (const item of KYC_ITEMS) {
+    const touched = item === 'bank' ? 'bankDetails' in data : item in data;
+    if (!touched || !before.kyc?.[item]) continue;
+    if (String(KYC_FIELD_OF[item](before as never)) !== String(KYC_FIELD_OF[item](merged))) {
+      reset[`kyc.${item}`] = { status: 'PENDING', note: 'Changed after review', at: new Date() };
+    }
+  }
+  const vendor = await VendorModel.findByIdAndUpdate(id, { ...data, ...reset }, { new: true, runValidators: true });
   if (!vendor) throw new NotFoundError('Vendor not found');
   return vendor;
 }
@@ -160,6 +183,9 @@ export interface VendorPerformance {
   declined: number;
   completedLast30: number;
   lastJobAt?: Date;
+  /** Average customer rating (1–5) from job feedback, null until rated. */
+  rating: number | null;
+  ratingCount: number;
 }
 
 /** Job counts per vendor for the admin directory (office staff only). */
@@ -183,5 +209,10 @@ export async function getVendorPerformance(user: AccessTokenPayload): Promise<Ve
       },
     },
   ]);
-  return rows.map(({ _id, ...r }) => ({ ...r, vendorId: _id.toString() }));
+  const { assigneeRatings } = await import('../vendor-app/vendorApp.service');
+  const ratings = await assigneeRatings('VENDOR', rows.map((r) => r._id.toString()));
+  return rows.map(({ _id, ...r }) => {
+    const rating = ratings.get(_id.toString());
+    return { ...r, vendorId: _id.toString(), rating: rating?.avg ?? null, ratingCount: rating?.count ?? 0 };
+  });
 }

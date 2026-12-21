@@ -1,6 +1,17 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
 // docs/09-database-architecture.md §2 "vendors" / "vendor_technicians".
+export const KYC_ITEMS = ['gst', 'pan', 'bank', 'agreement'] as const;
+export type KycItem = (typeof KYC_ITEMS)[number];
+export const KYC_STATUSES = ['PENDING', 'VERIFIED', 'REJECTED'] as const;
+export type KycStatus = (typeof KYC_STATUSES)[number];
+export interface IKycCheck {
+  status: KycStatus;
+  note?: string;
+  by?: Types.ObjectId;
+  at?: Date;
+}
+
 export interface IVendor extends Document {
   companyName: string;
   contactPersons: {
@@ -26,9 +37,23 @@ export interface IVendor extends Document {
   active: boolean;
   blacklisted: boolean;
   blacklistReason?: string;
+  // Office checks of each KYC item (Admin → Vendor App → KYC Review). An
+  // item edited by the vendor afterwards drops back to PENDING.
+  kyc?: Partial<Record<KycItem, IKycCheck>>;
+  signupId?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const kycCheckSchema = new Schema<IKycCheck>(
+  {
+    status: { type: String, enum: KYC_STATUSES, default: 'PENDING' },
+    note: { type: String, trim: true },
+    by: { type: Schema.Types.ObjectId, ref: 'User' },
+    at: Date,
+  },
+  { _id: false },
+);
 
 const vendorSchema = new Schema<IVendor>(
   {
@@ -62,6 +87,13 @@ const vendorSchema = new Schema<IVendor>(
     active: { type: Boolean, default: true },
     blacklisted: { type: Boolean, default: false },
     blacklistReason: { type: String },
+    kyc: {
+      gst: kycCheckSchema,
+      pan: kycCheckSchema,
+      bank: kycCheckSchema,
+      agreement: kycCheckSchema,
+    },
+    signupId: { type: Schema.Types.ObjectId, ref: 'VendorSignup' },
   },
   { timestamps: true }
 );
