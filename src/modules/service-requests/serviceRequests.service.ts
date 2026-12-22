@@ -63,6 +63,7 @@ interface ListParams {
   customerId?: string;
   q?: string;
   vertical?: string;
+  quitRequested?: 'true' | 'false';
 }
 
 const CUSTOMER_ROLES_FOR_SCOPE = ['CUSTOMER', 'BUSINESS_CUSTOMER'];
@@ -83,6 +84,7 @@ export async function listServiceRequests(params: ListParams, scope: DataScope, 
   if (params.assigneeId) filter.assigneeId = params.assigneeId;
   if (params.priority) filter.priority = params.priority;
   if (params.customerId) filter.customerId = params.customerId;
+  if (params.quitRequested === 'true') filter['quitRequest.at'] = { $exists: true };
   const q = params.q?.trim().slice(0, 60);
   if (q) {
     // Booking number, customer name / mobile, or city. Escaped: the text is

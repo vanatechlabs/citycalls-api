@@ -93,6 +93,11 @@ export const cancelSchema = z.object({
 });
 
 // The field assignee asks the office to take back a job they already accepted.
+export const quitDecisionSchema = z.object({
+  decision: z.enum(['RELEASE', 'KEEP']),
+  note: z.string().trim().max(300).optional(),
+});
+
 export const quitJobSchema = z.object({
   reason: z.string().trim().min(2, 'Tell the office why').max(300),
 });
@@ -133,4 +138,6 @@ export const listServiceRequestsQuerySchema = z.object({
   q: z.string().optional(),
   sort: z.string().optional(),
   vertical: z.string().optional(),
+  // Jobs whose technician asked the office to take them back.
+  quitRequested: z.enum(['true', 'false']).optional(),
 });

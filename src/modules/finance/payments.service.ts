@@ -12,6 +12,7 @@ import { notifyJobAssignee } from '../../lib/jobNotifications';
 import { logActivity } from '../../lib/auditLog';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { updateStatus as updateServiceRequestStatus } from '../service-requests/serviceRequests.service';
+import { autoSettleVendorJob } from '../vendors/vendorFinance.service';
 
 
 
@@ -103,6 +104,10 @@ async function recordCollection(invoiceId: string, input: RecordPaymentInput, ac
 
   // The invoice, receipt and eligible job status were committed together.
   if (statusChange) emitServiceRequestStatusChanged(statusChange.serviceRequestId, statusChange);
+  // A partner vendor's job, now fully paid: its settlement waits under Payouts.
+  if (invoice.status === 'PAID' && invoice.serviceRequestId) {
+    void autoSettleVendorJob(invoice.serviceRequestId.toString(), actor).catch((error) => console.error('[payments] vendor settlement failed', error));
+  }
   return receipt;
 }
 

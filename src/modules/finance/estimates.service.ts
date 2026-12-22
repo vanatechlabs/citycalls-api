@@ -201,6 +201,17 @@ export async function shareEstimate(id: string, channels: string[], actor: Acces
   return estimate;
 }
 
+/** Job statuses where the bill is already made: an old estimate can't be approved any more. */
+const BILLED_JOB_STATUSES = ['PAYMENT_PENDING', 'PARTIALLY_PAID', 'PAID', 'FOLLOW_UP_PENDING', 'HAPPY_CALL_PENDING', 'CLOSED', 'CANCELLED'];
+
+async function assertJobNotBilled(serviceRequestId?: unknown) {
+  if (!serviceRequestId) return;
+  const job = await ServiceRequestModel.findById(serviceRequestId).select('status').lean();
+  if (job && BILLED_JOB_STATUSES.includes(job.status)) {
+    throw new ConflictError('This job is already billed, so this old estimate can no longer be approved. Ask the office to add any extra work to the bill.', 'JOB_ALREADY_BILLED');
+  }
+}
+
 export async function respondToEstimate(id: string, approve: boolean, actor: AccessTokenPayload) {
   const estimate = await EstimateModel.findById(id);
   if (!estimate) throw new NotFoundError('Estimate not found');
@@ -214,6 +225,7 @@ export async function respondToEstimate(id: string, approve: boolean, actor: Acc
   if (approve && !isCustomerRole(actor.role)) {
     throw new ForbiddenError("Only the customer can approve an estimate — in the CityCalls app, or by signing on the technician's phone.");
   }
+  if (approve) await assertJobNotBilled(estimate.serviceRequestId);
   assertValidTransition('ESTIMATE', estimate.status, toStatus, actor.role);
 
   estimate.status = toStatus;
@@ -258,6 +270,7 @@ export async function approveEstimateOnSite(id: string, signatureUrl: string, ac
   if (estimate.status === 'APPROVED' || estimate.status === 'CONVERTED') return estimate;
   if (!['DRAFT', 'SHARED'].includes(estimate.status)) throw new ConflictError(`This estimate is ${estimate.status.toLowerCase()} — make a new one`, 'ESTIMATE_NOT_OPEN');
   if (!estimate.serviceRequestId) throw new ConflictError('This estimate is not linked to a job', 'ESTIMATE_NO_JOB');
+  await assertJobNotBilled(estimate.serviceRequestId);
   const signed = await FileModel.exists({ entityType: 'SERVICE_REQUEST', entityId: estimate.serviceRequestId.toString(), category: 'SIGNATURE', url: signatureUrl, deletedAt: { $exists: false } });
   if (!signed) throw new ConflictError("Upload the customer's signature for this job first", 'SIGNATURE_REQUIRED');
 

@@ -13,7 +13,11 @@ export interface IVendorInvoice extends Document {
   periodStart?: Date;
   periodEnd?: Date;
   amount: number;
-  commissionBreakup: { grossAmount: number; commissionRate: number; commissionAmount: number; netPayable: number };
+  // cashKept: cash the vendor's own people took from customers. It is already
+  // in their hands, so it comes off what we pay; a negative netPayable means
+  // the vendor owes us the commission.
+  commissionBreakup: { grossAmount: number; commissionRate: number; commissionAmount: number; cashKept?: number; netPayable: number };
+  autoCreated?: boolean;
   status: VendorInvoiceStatus;
   createdAt: Date;
   updatedAt: Date;
@@ -31,8 +35,10 @@ const vendorInvoiceSchema = new Schema<IVendorInvoice>(
       grossAmount: { type: Number, required: true },
       commissionRate: { type: Number, required: true },
       commissionAmount: { type: Number, required: true },
+      cashKept: { type: Number, default: 0 },
       netPayable: { type: Number, required: true },
     },
+    autoCreated: { type: Boolean },
     status: { type: String, enum: VENDOR_INVOICE_STATUSES, default: 'PENDING' },
   },
   { timestamps: true }

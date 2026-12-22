@@ -16,6 +16,7 @@ import {
   dispatchSchema,
   cancelSchema,
   quitJobSchema,
+  quitDecisionSchema,
   reopenSchema,
   rescheduleSchema,
   submitFeedbackSchema,
@@ -58,6 +59,7 @@ router.get('/service-requests/:id/activity-log', authMiddleware, requirePermissi
 router.post('/service-requests/:id/cancel', authMiddleware, requirePermission('serviceRequests', 'edit'), validate(cancelSchema), ctrl.cancelHandler);
 // Field app "Quit job": the assignee asks the office to take back a job they accepted.
 router.post('/service-requests/:id/quit', authMiddleware, requirePermission('serviceRequests', 'view'), validate(quitJobSchema), ctrl.quitJobHandler);
+router.post('/service-requests/:id/quit/decision', authMiddleware, requirePermission('serviceRequests', 'view'), validate(quitDecisionSchema), ctrl.quitDecisionHandler);
 router.post('/service-requests/:id/reopen', authMiddleware, requirePermission('serviceRequests', 'edit'), validate(reopenSchema), ctrl.reopenHandler);
 router.post('/service-requests/:id/feedback', authMiddleware, requirePermission('serviceRequests', 'edit'), validate(submitFeedbackSchema), ctrl.submitFeedbackHandler);
 router.get('/service-requests/:id/reopen-history', authMiddleware, requirePermission('serviceRequests', 'view'), ctrl.reopenHistoryHandler);

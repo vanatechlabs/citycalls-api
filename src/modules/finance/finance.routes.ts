@@ -11,6 +11,8 @@ import {
   recordPaymentSchema,
   issueNoteSchema,
   listFinanceQuerySchema,
+  cashCollectionsQuerySchema,
+  receiveCashSchema,
 } from './finance.validation';
 import * as ctrl from './finance.controller';
 
@@ -52,6 +54,10 @@ router.get('/invoices/:id/notes', authMiddleware, requirePermission('finance', '
 
 // Payment Receipts
 router.get('/payment-receipts/:id', authMiddleware, requirePermission('finance', 'view'), ctrl.getPaymentReceiptHandler);
+
+// Cash with field employees (office only; roles are checked in the service).
+router.get('/cash-collections', authMiddleware, requirePermission('finance', 'view'), validate(cashCollectionsQuerySchema, 'query'), ctrl.listCashCollectionsHandler);
+router.post('/cash-collections/receive', authMiddleware, requirePermission('finance', 'view'), validate(receiveCashSchema), ctrl.receiveCashHandler);
 
 // Credit / Debit Notes
 router.post('/credit-notes', authMiddleware, requirePermission('finance', 'edit'), validate(issueNoteSchema), ctrl.issueCreditNoteHandler);

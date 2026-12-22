@@ -1,3 +1,4 @@
+import { Types } from 'mongoose';
 import { NotificationTemplateModel, NotificationModel, NotificationChannel } from '../modules/notifications/notificationTemplates.model';
 import { UserModel } from '../modules/users/users.model';
 import { CustomerModel } from '../modules/customers/customers.model';
@@ -160,6 +161,7 @@ async function deliverOne(
     triggerKey,
     channel,
     recipientUserId: contact.userId,
+    ...(typeof variables.serviceRequestId === 'string' && Types.ObjectId.isValid(variables.serviceRequestId) ? { serviceRequestId: variables.serviceRequestId } : {}),
     audience: contact.audience,
     recipientMobile: contact.mobile,
     recipientEmail: contact.email,

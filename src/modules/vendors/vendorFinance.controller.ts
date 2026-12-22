@@ -102,3 +102,15 @@ export async function bulkApproveVendorInvoicesHandler(req: ScopedRequest, res: 
     next(err);
   }
 }
+
+/** Catch up: a vendor invoice for every paid partner job that has none yet. */
+export async function syncVendorSettlementsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    assertNotVendorSelfService(req);
+    const result = await vendorFinanceService.syncVendorSettlements(req.user);
+    sendSuccess(res, result, result.created.length ? `${result.created.length} new vendor invoice(s)` : 'Nothing new to settle');
+  } catch (err) {
+    next(err);
+  }
+}

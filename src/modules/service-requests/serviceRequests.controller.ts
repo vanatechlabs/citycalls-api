@@ -9,7 +9,7 @@ import { ScopedRequest } from '../../middleware/permission.middleware';
 import { ForbiddenError, UnauthorizedError, InvalidTransitionError, NotFoundError } from '../../lib/errors';
 import { ServiceRequestStatus } from './serviceRequests.model';
 import { isFieldRole, ownServiceRequestIds } from '../../lib/ownFieldScope';
-import { requestJobQuit } from '../../lib/jobAcceptance';
+import { decideJobQuit, requestJobQuit } from '../../lib/jobAcceptance';
 
 export async function listServiceRequestsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
@@ -191,6 +191,18 @@ export async function quitJobHandler(req: ScopedRequest, res: Response, next: Ne
     const { reason } = req.body as { reason: string };
     const result = await requestJobQuit(id, reason, req.user);
     sendSuccess(res, result, result.alreadyAsked ? 'The office already has your request; reason updated.' : 'Sent to the office. They will take the job back.');
+  } catch (err) {
+    next(err);
+  }
+}
+
+/** The office answers a technician's "take this job back": RELEASE or KEEP. */
+export async function quitDecisionHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    const { decision, note } = req.body as { decision: 'RELEASE' | 'KEEP'; note?: string };
+    const result = await decideJobQuit(paramAsString(req.params.id), decision, note, req.user);
+    sendSuccess(res, result, decision === 'RELEASE' ? 'Job taken back. Assign it to someone else.' : 'The job stays with the technician.');
   } catch (err) {
     next(err);
   }

@@ -60,3 +60,12 @@ export const listFinanceQuerySchema = z.object({
   customerId: z.string().optional(),
   serviceRequestId: z.string().optional(),
 });
+
+export const cashCollectionsQuerySchema = z.object({
+  state: z.enum(['WITH_STAFF', 'RECEIVED', 'ALL']).default('WITH_STAFF'),
+});
+
+export const receiveCashSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1, 'Pick at least one entry').max(300),
+  note: z.string().trim().max(200).optional(),
+});

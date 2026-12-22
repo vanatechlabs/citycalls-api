@@ -4,6 +4,7 @@ import * as proformaService from './proformaInvoices.service';
 import * as invoicesService from './invoices.service';
 import * as paymentsService from './payments.service';
 import * as notesService from './creditDebitNotes.service';
+import * as cashService from './cashCollections.service';
 import { sendSuccess, paramAsString } from '../../lib/apiResponse';
 import { ScopedRequest } from '../../middleware/permission.middleware';
 import { UnauthorizedError, ForbiddenError } from '../../lib/errors';
@@ -295,6 +296,28 @@ export async function listInvoiceNotesHandler(req: ScopedRequest, res: Response,
   try {
     const notes = await notesService.listNotesForInvoice(paramAsString(req.params.id), req.user);
     sendSuccess(res, notes, 'Credit/debit notes fetched successfully');
+  } catch (err) {
+    next(err);
+  }
+}
+
+// Cash our field employees collected, and the office's "Mark received".
+export async function listCashCollectionsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    const { state } = req.query as { state?: cashService.CashState };
+    sendSuccess(res, await cashService.listCashCollections(state ?? 'WITH_STAFF', req.user));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function receiveCashHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    const { ids, note } = req.body as { ids: string[]; note?: string };
+    const result = await cashService.receiveCash(ids, note, req.user);
+    sendSuccess(res, result, `${result.received} cash entr${result.received === 1 ? 'y' : 'ies'} marked received`);
   } catch (err) {
     next(err);
   }

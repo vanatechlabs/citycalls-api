@@ -12,6 +12,18 @@ export const serviceNotificationDefaults: Record<string, Array<{
     { channel: 'IN_APP', subjectTemplate: 'Technician wants to drop a job', bodyTemplate: '{{name}} asked the office to take back job {{number}}: {{reason}}. Close or reassign it from the job page.', variables: ['name', 'number', 'reason'] },
     { channel: 'PUSH', subjectTemplate: 'Technician wants to drop a job', bodyTemplate: '{{name}} asked the office to take back job {{number}}: {{reason}}.', variables: ['name', 'number', 'reason'] },
   ],
+  JOB_QUIT_APPROVED: [
+    { channel: 'IN_APP', subjectTemplate: 'Job taken back', bodyTemplate: 'The office took back job {{number}}. You don\'t need to go. {{note}}', variables: ['number', 'note'] },
+    { channel: 'PUSH', subjectTemplate: 'Job taken back', bodyTemplate: 'The office took back job {{number}}. You don\'t need to go. {{note}}', variables: ['number', 'note'] },
+  ],
+  JOB_QUIT_DECLINED: [
+    { channel: 'IN_APP', subjectTemplate: 'Job stays with you', bodyTemplate: 'The office kept job {{number}} with you. {{note}}', variables: ['number', 'note'] },
+    { channel: 'PUSH', subjectTemplate: 'Job stays with you', bodyTemplate: 'The office kept job {{number}} with you. {{note}}', variables: ['number', 'note'] },
+  ],
+  CASH_HANDOVER_RECEIVED: [
+    { channel: 'IN_APP', subjectTemplate: 'Cash received by office', bodyTemplate: 'The office received {{amount}} cash from you ({{count}} bill(s)). Thank you!', variables: ['amount', 'count'] },
+    { channel: 'PUSH', subjectTemplate: 'Cash received by office', bodyTemplate: 'The office received {{amount}} cash from you ({{count}} bill(s)).', variables: ['amount', 'count'] },
+  ],
   JOB_NOT_ACCEPTED: [
     { channel: 'IN_APP', bodyTemplate: 'Job {{number}} was not accepted within {{minutes}} minutes and is back for dispatch.', variables: ['number', 'minutes'] },
     { channel: 'PUSH', bodyTemplate: 'Job {{number}} was not accepted within {{minutes}} minutes and is back for dispatch.', variables: ['number', 'minutes'] },

@@ -4,9 +4,11 @@ import { AssignmentHistoryModel } from '../modules/service-requests/assignmentHi
 import { UserModel } from '../modules/users/users.model';
 import { trigger } from './notifications';
 import { AccessTokenPayload } from './jwt';
-import { ConflictError, NotFoundError } from './errors';
+import { ConflictError, ForbiddenError, NotFoundError } from './errors';
 import { logActivity } from './auditLog';
 import { cachedAcceptMinutes, refreshVendorAppConfigCache } from '../modules/vendor-app/vendorAppConfig';
+import { assertValidTransition, OFFICE_TAKEBACK_STATUSES } from './statusEngine';
+import { emitServiceRequestStatusChanged } from '../realtime';
 
 // A technician / vendor has a short window to accept a new job. Past it the
 // job goes back to the office (REASSIGNMENT_REQUIRED) and dispatch is told,
@@ -178,4 +180,83 @@ export async function requestJobQuit(serviceRequestId: string, reason: string, a
     }
   }
   return { quitRequest: sr.quitRequest, alreadyAsked: already };
+}
+
+/** Who may answer a technician's "take this job back". */
+export const QUIT_DECIDERS = ['SUPER_ADMIN', 'ADMIN', 'BRANCH_MANAGER'];
+
+/**
+ * The office answers a quit request. RELEASE takes the job off the
+ * technician (status REASSIGNMENT_REQUIRED, so it moves to their history and
+ * the office reassigns it); KEEP leaves it with them. Either way the
+ * technician is told. A job whose work is already done can't be released:
+ * collect the payment or close it instead.
+ */
+export async function decideJobQuit(serviceRequestId: string, decision: 'RELEASE' | 'KEEP', note: string | undefined, actor: AccessTokenPayload) {
+  if (!QUIT_DECIDERS.includes(actor.role)) throw new ForbiddenError('Only an admin or the branch manager can answer this');
+  const sr = await ServiceRequestModel.findById(serviceRequestId);
+  if (!sr) throw new NotFoundError('Job not found');
+  if (actor.role === 'BRANCH_MANAGER' && sr.branchId?.toString() !== actor.branchId) throw new NotFoundError('Job not found');
+  const ask = sr.quitRequest;
+  if (!ask?.at) throw new ConflictError('The technician has not asked to drop this job.', 'NO_QUIT_REQUEST');
+  const technicianId = ask.byUserId?.toString();
+  const officeNote = note?.trim();
+
+  if (decision === 'KEEP') {
+    await ServiceRequestModel.updateOne({ _id: sr._id }, { $unset: { quitRequest: 1 } });
+    await logActivity({
+      entityType: 'SERVICE_REQUEST', entityId: serviceRequestId, user: actor,
+      action: 'QUIT_DECLINED', module: 'service-requests', reason: officeNote,
+    });
+    if (technicianId) {
+      void trigger('JOB_QUIT_DECLINED', {
+        recipient: { userId: technicianId },
+        variables: { serviceRequestId, number: sr.number, note: officeNote ? `Office: ${officeNote}` : 'Please carry on with it.' },
+      });
+    }
+    return { decision, status: sr.status };
+  }
+
+  const fromStatus = sr.status;
+  if (fromStatus !== 'REASSIGNMENT_REQUIRED') {
+    if (!(OFFICE_TAKEBACK_STATUSES as readonly string[]).includes(fromStatus)) {
+      throw new ConflictError('The work on this job is already done. Collect the payment or close the job instead.', 'WORK_FINISHED');
+    }
+    assertValidTransition('SERVICE_REQUEST', fromStatus, 'REASSIGNMENT_REQUIRED', actor.role);
+  }
+  const res = await ServiceRequestModel.updateOne(
+    { _id: sr._id, status: fromStatus },
+    {
+      $set: { status: 'REASSIGNMENT_REQUIRED', rejection: { reason: `Technician quit: ${ask.reason}`, at: new Date(), byUserId: ask.byUserId } },
+      $unset: { quitRequest: 1, vendorTechnicianUserId: 1, gateAccess: 1, gateArrival: 1, acceptDueAt: 1 },
+    },
+  );
+  if (!res.matchedCount) throw new ConflictError('This job just changed. Refresh and try again.', 'JOB_CHANGED');
+  await AssignmentHistoryModel.create({
+    serviceRequestId,
+    fromAssigneeType: sr.assigneeType,
+    fromAssigneeId: sr.assigneeId,
+    toAssigneeType: sr.assigneeType,
+    toAssigneeId: sr.assigneeId,
+    action: 'REJECTED',
+    reason: `Quit approved: ${ask.reason}`,
+    actorId: actor.sub,
+    actorRole: actor.role,
+    method: 'MANUAL',
+  }).catch(error => console.error('[jobAcceptance] history failed', error));
+  await logActivity({
+    entityType: 'SERVICE_REQUEST', entityId: serviceRequestId, user: actor,
+    action: 'QUIT_APPROVED', module: 'service-requests', reason: officeNote ?? ask.reason,
+    oldValue: { status: fromStatus }, newValue: { status: 'REASSIGNMENT_REQUIRED' },
+  });
+  if (fromStatus !== 'REASSIGNMENT_REQUIRED') {
+    emitServiceRequestStatusChanged(serviceRequestId, { serviceRequestId, fromStatus, toStatus: 'REASSIGNMENT_REQUIRED' });
+  }
+  if (technicianId) {
+    void trigger('JOB_QUIT_APPROVED', {
+      recipient: { userId: technicianId },
+      variables: { serviceRequestId, number: sr.number, note: officeNote ? `Office: ${officeNote}` : '' },
+    });
+  }
+  return { decision, status: 'REASSIGNMENT_REQUIRED' };
 }

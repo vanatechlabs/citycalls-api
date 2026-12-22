@@ -53,6 +53,8 @@ export interface INotification extends Document {
   triggerKey: string;
   channel: NotificationChannel;
   recipientUserId?: Types.ObjectId;
+  // The job the message is about, so a tap on it can open that job.
+  serviceRequestId?: Types.ObjectId;
   recipientMobile?: string;
   recipientEmail?: string;
   subject?: string;
@@ -75,6 +77,7 @@ const notificationSchema = new Schema<INotification>(
     triggerKey: { type: String, required: true },
     channel: { type: String, enum: NOTIFICATION_CHANNELS, required: true },
     recipientUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+    serviceRequestId: { type: Schema.Types.ObjectId, ref: 'ServiceRequest' },
     recipientMobile: { type: String },
     recipientEmail: { type: String },
     subject: { type: String },

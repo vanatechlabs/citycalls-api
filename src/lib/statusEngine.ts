@@ -14,11 +14,21 @@ let byFromStatus: Map<`${EntityType}:${string}`, string[]> = new Map();
 function transitionKey(entityType: EntityType, from: string, to: string): CacheKey {
   return `${entityType}:${from}:${to}`;
 }
+export const OFFICE_TAKEBACK_STATUSES = [
+  'ACCEPTED', 'APPOINTMENT_SCHEDULED', 'RESCHEDULED', 'CUSTOMER_UNAVAILABLE', 'TECHNICIAN_EN_ROUTE', 'TECHNICIAN_ARRIVED',
+  'INSPECTION_STARTED', 'INSPECTION_COMPLETED', 'ESTIMATE_PENDING', 'ESTIMATE_SHARED', 'AWAITING_CUSTOMER_APPROVAL',
+  'ESTIMATE_APPROVED', 'ESTIMATE_REJECTED', 'PARTS_PENDING', 'WORK_STARTED', 'WORK_IN_PROGRESS', 'ON_HOLD',
+] as const;
+const OFFICE_TAKEBACK_ROLES: Role[] = ['SUPER_ADMIN', 'ADMIN', 'BRANCH_MANAGER'];
+const BUILT_IN_TRANSITIONS: { entityType: EntityType; fromStatus: string; toStatus: string; allowedRoles: Role[] }[] =
+  OFFICE_TAKEBACK_STATUSES.map((fromStatus) => ({ entityType: 'SERVICE_REQUEST', fromStatus, toStatus: 'REASSIGNMENT_REQUIRED', allowedRoles: OFFICE_TAKEBACK_ROLES }));
 
 export async function loadStatusEngineCache(): Promise<number> {
-  const rows = await StatusTransitionModel.find().lean();
+  const dbRows = await StatusTransitionModel.find().lean();
   const next = new Map<CacheKey, Role[]>();
   const nextByFrom = new Map<`${EntityType}:${string}`, string[]>();
+  const inDb = new Set(dbRows.map((row) => transitionKey(row.entityType, row.fromStatus, row.toStatus)));
+  const rows = [...dbRows, ...BUILT_IN_TRANSITIONS.filter((row) => !inDb.has(transitionKey(row.entityType, row.fromStatus, row.toStatus)))];
 
   for (const row of rows) {
     next.set(transitionKey(row.entityType, row.fromStatus, row.toStatus), row.allowedRoles);

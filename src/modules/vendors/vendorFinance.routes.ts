@@ -15,6 +15,7 @@ const router = Router();
 
 router.get('/vendor-invoices', authMiddleware, requirePermission('vendors', 'viewFinancial'), validate(listVendorFinanceQuerySchema, 'query'), ctrl.listVendorInvoicesHandler);
 router.post('/vendor-invoices', authMiddleware, requirePermission('vendors', 'viewFinancial'), validate(createVendorInvoiceSchema), ctrl.createVendorInvoiceHandler);
+router.post('/vendor-invoices/sync', authMiddleware, requirePermission('vendors', 'viewFinancial'), ctrl.syncVendorSettlementsHandler);
 router.post('/vendor-invoices/bulk-approve', authMiddleware, requirePermission('vendors', 'viewFinancial'), validate(bulkApproveSchema), ctrl.bulkApproveVendorInvoicesHandler);
 router.patch('/vendor-invoices/:id/approve', authMiddleware, requirePermission('vendors', 'viewFinancial'), ctrl.approveVendorInvoiceHandler);
 

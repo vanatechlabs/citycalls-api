@@ -20,6 +20,8 @@ export interface IPaymentReceipt extends Document {
   reference?: string;
   proofUrl?: string;
   collectedBy: Types.ObjectId;
+  /** Cash a field employee took: set once the office has the money in hand. */
+  handover?: { receivedAt: Date; receivedBy: Types.ObjectId; note?: string };
   pdfUrl?: string;
   createdAt: Date;
 }
@@ -37,6 +39,14 @@ const paymentReceiptSchema = new Schema<IPaymentReceipt>(
     reference: { type: String },
     proofUrl: { type: String },
     collectedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    handover: {
+      type: new Schema({
+        receivedAt: { type: Date, required: true },
+        receivedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        note: { type: String },
+      }, { _id: false }),
+      default: undefined,
+    },
     pdfUrl: { type: String },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
@@ -45,5 +55,6 @@ const paymentReceiptSchema = new Schema<IPaymentReceipt>(
 paymentReceiptSchema.index({ invoiceId: 1 });
 paymentReceiptSchema.index({ invoiceId: 1, idempotencyKey: 1 }, { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } });
 paymentReceiptSchema.index({ customerId: 1 });
+paymentReceiptSchema.index({ method: 1, createdAt: -1 });
 
 export const PaymentReceiptModel = model<IPaymentReceipt>('PaymentReceipt', paymentReceiptSchema);

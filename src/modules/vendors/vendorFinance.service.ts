@@ -10,6 +10,7 @@ import { logActivity } from '../../lib/auditLog';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { trigger } from '../../lib/notifications';
 import { UserModel } from '../users/users.model';
+import { PaymentReceiptModel } from '../finance/paymentReceipts.model';
 
 const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
@@ -29,7 +30,12 @@ interface CreateVendorInvoiceInput {
   grossAmount: number;
   periodStart?: Date;
   periodEnd?: Date;
+  autoCreated?: boolean;
 }
+
+/** A job can be settled with its vendor once the customer has paid. */
+const SETTLEABLE_JOB_STATUSES = ['PAID', 'FOLLOW_UP_PENDING', 'HAPPY_CALL_PENDING', 'CLOSED'];
+const VENDOR_STAFF_ROLES = ['VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_TECHNICIAN'];
 
 // Commission computed from the vendor's own configured commissionModel
 // (FIXED rate or SERVICE_WISE table). Commission is a vendor-only concept:
@@ -41,7 +47,7 @@ export async function createVendorInvoice(input: CreateVendorInvoiceInput, actor
 
   const ids = [...new Set(input.serviceRequestIds)];
   if (!ids.length || ids.length !== input.serviceRequestIds.length) throw new ConflictError('Select distinct completed jobs', 'INVALID_JOBS');
-  const jobs = await ServiceRequestModel.find({ _id: { $in: ids }, assigneeType: 'VENDOR', assigneeId: input.vendorId, status: { $in: ['PAID', 'CLOSED'] } });
+  const jobs = await ServiceRequestModel.find({ _id: { $in: ids }, assigneeType: 'VENDOR', assigneeId: input.vendorId, status: { $in: SETTLEABLE_JOB_STATUSES } });
   if (jobs.length !== ids.length) throw new ConflictError('All jobs must be paid and assigned to this vendor', 'INVALID_JOBS');
   if (await VendorInvoiceModel.exists({ serviceRequestIds: { $in: ids } })) throw new ConflictError('A selected job is already invoiced', 'JOBS_ALREADY_INVOICED');
   const bills = await InvoiceModel.find({ serviceRequestId: { $in: ids }, status: 'PAID' });
@@ -56,7 +62,13 @@ export async function createVendorInvoice(input: CreateVendorInvoiceInput, actor
     if (rate === undefined) throw new ConflictError('Set a commission rate for every service included in this settlement', 'MISSING_SERVICE_COMMISSION');
     return sum + bill.total * rate / 100;
   }, 0) * 100) / 100;
-  const netPayable = Math.round((input.grossAmount - commissionAmount) * 100) / 100;
+  // Cash the vendor's own people collected stays with them: take it off.
+  const vendorStaff = await UserModel.find({ vendorId: input.vendorId, role: { $in: VENDOR_STAFF_ROLES } }).select('_id').lean();
+  const cashReceipts = vendorStaff.length ? await PaymentReceiptModel.find({
+    invoiceId: { $in: bills.map(bill => bill._id) }, method: 'CASH', collectedBy: { $in: vendorStaff.map(u => u._id) },
+  }).select('amount').lean() : [];
+  const cashKept = Math.round(cashReceipts.reduce((sum, r) => sum + r.amount, 0) * 100) / 100;
+  const netPayable = Math.round((input.grossAmount - commissionAmount - cashKept) * 100) / 100;
 
   const number = await getNextNumber('VENDOR_INVOICE');
   const invoice = await VendorInvoiceModel.create({
@@ -66,7 +78,8 @@ export async function createVendorInvoice(input: CreateVendorInvoiceInput, actor
     periodStart: input.periodStart,
     periodEnd: input.periodEnd,
     amount: netPayable,
-    commissionBreakup: { grossAmount: input.grossAmount, commissionRate: input.grossAmount ? Math.round(commissionAmount / input.grossAmount * 10000) / 100 : 0, commissionAmount, netPayable },
+    commissionBreakup: { grossAmount: input.grossAmount, commissionRate: input.grossAmount ? Math.round(commissionAmount / input.grossAmount * 10000) / 100 : 0, commissionAmount, cashKept, netPayable },
+    ...(input.autoCreated ? { autoCreated: true } : {}),
   });
 
   await logActivity({
@@ -190,4 +203,45 @@ export async function listVendorPayouts(params: { page: number; limit: number; v
     VendorPayoutModel.countDocuments(filter),
   ]);
   return { items, meta: buildPaginationMeta(params.page, params.limit, total) };
+}
+
+/**
+ * One vendor invoice per paid partner job, made by the server so nobody has
+ * to bill jobs by hand: it waits under Payouts → "To approve". Skips (and
+ * says why) when the job is not a vendor job, not paid yet, already settled,
+ * or the vendor has no commission rate for the service.
+ */
+export async function autoSettleVendorJob(serviceRequestId: string, actor: AccessTokenPayload): Promise<{ created: boolean; reason?: string; number?: string }> {
+  const job = await ServiceRequestModel.findById(serviceRequestId).select('assigneeType assigneeId status number').lean();
+  if (!job || job.assigneeType !== 'VENDOR' || !job.assigneeId) return { created: false, reason: 'Not a partner vendor job' };
+  if (!SETTLEABLE_JOB_STATUSES.includes(job.status)) return { created: false, reason: 'Not paid yet' };
+  if (await VendorInvoiceModel.exists({ serviceRequestIds: job._id })) return { created: false, reason: 'Already settled' };
+  try {
+    const invoice = await createVendorInvoice({ vendorId: job.assigneeId.toString(), serviceRequestIds: [serviceRequestId], grossAmount: 0, autoCreated: true }, actor);
+    return { created: true, number: invoice.number };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Could not settle';
+    if (!(error instanceof ConflictError)) console.error(`[vendorFinance] auto settlement for job ${job.number} failed`, error);
+    return { created: false, reason };
+  }
+}
+
+/**
+ * Catches up on paid partner jobs that have no vendor invoice yet (jobs paid
+ * before auto-settling existed, or where it failed). Safe to run any time.
+ */
+export async function syncVendorSettlements(actor: AccessTokenPayload, days = 180) {
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const settled = await VendorInvoiceModel.distinct('serviceRequestIds');
+  const jobs = await ServiceRequestModel.find({
+    assigneeType: 'VENDOR', status: { $in: SETTLEABLE_JOB_STATUSES }, updatedAt: { $gte: since }, _id: { $nin: settled },
+  }).select('_id number').sort({ updatedAt: -1 }).limit(200).lean();
+  const created: string[] = [];
+  const skipped: { job: string; reason: string }[] = [];
+  for (const job of jobs) {
+    const result = await autoSettleVendorJob(job._id.toString(), actor);
+    if (result.created && result.number) created.push(result.number);
+    else skipped.push({ job: job.number, reason: result.reason ?? 'Skipped' });
+  }
+  return { created, skipped };
 }
