@@ -9,6 +9,10 @@ const pin = z.string().trim().regex(/^[1-9]\d{5}$/, 'Enter a 6-digit PIN code');
 export const geoSchema = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
+  // When the phone took this fix (newer apps send it). Lets the office see
+  // the fix's real age instead of the time it reached the server.
+  recordedAt: z.string().datetime({ offset: true }).optional(),
+  accuracy: z.number().min(0).max(100000).optional(),
 }).refine((g) => !(g.lat === 0 && g.lng === 0), 'Location is not set');
 
 export const vendorSignupSchema = z.object({

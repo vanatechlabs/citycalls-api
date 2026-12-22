@@ -4,6 +4,8 @@ import { AssignmentHistoryModel } from '../modules/service-requests/assignmentHi
 import { UserModel } from '../modules/users/users.model';
 import { trigger } from './notifications';
 import { AccessTokenPayload } from './jwt';
+import { ConflictError, NotFoundError } from './errors';
+import { logActivity } from './auditLog';
 import { cachedAcceptMinutes, refreshVendorAppConfigCache } from '../modules/vendor-app/vendorAppConfig';
 
 // A technician / vendor has a short window to accept a new job. Past it the
@@ -131,4 +133,49 @@ export function startAcceptDeadlineInterval(intervalMs = 60_000): NodeJS.Timeout
   }, intervalMs);
   timer.unref();
   return timer;
+}
+
+/** Open statuses a field assignee may ask to be taken off (after accepting). */
+const QUITTABLE = [
+  'ACCEPTED', 'APPOINTMENT_SCHEDULED', 'RESCHEDULED', 'CUSTOMER_UNAVAILABLE', 'TECHNICIAN_EN_ROUTE', 'TECHNICIAN_ARRIVED',
+  'INSPECTION_STARTED', 'INSPECTION_COMPLETED', 'ESTIMATE_PENDING', 'ESTIMATE_SHARED', 'AWAITING_CUSTOMER_APPROVAL',
+  'ESTIMATE_APPROVED', 'ESTIMATE_REJECTED', 'PARTS_PENDING', 'WORK_STARTED', 'WORK_IN_PROGRESS', 'ON_HOLD',
+  'SERVICE_COMPLETED', 'CUSTOMER_CONFIRMATION_PENDING', 'PAYMENT_PENDING', 'REASSIGNMENT_REQUIRED',
+];
+
+/**
+ * "Quit job" from the field app, for a job already accepted. The status
+ * matrix gives field staff no way to drop such a job themselves, so the job
+ * is flagged and the office (branch manager, admins) is told the reason; they
+ * close or reassign it from the job page. A job not yet accepted is turned
+ * down with Reject instead. The caller must already be checked as the job's
+ * assignee.
+ */
+export async function requestJobQuit(serviceRequestId: string, reason: string, actor: AccessTokenPayload & { name?: string }) {
+  const sr = await ServiceRequestModel.findById(serviceRequestId);
+  if (!sr) throw new NotFoundError('Job not found');
+  if ((AWAITING_ACCEPT as readonly string[]).includes(sr.status)) {
+    throw new ConflictError('You have not accepted this job yet. Use Reject instead.', 'USE_REJECT');
+  }
+  if (!QUITTABLE.includes(sr.status)) {
+    throw new ConflictError('This job is already finished or closed.', 'JOB_NOT_OPEN');
+  }
+  const already = sr.quitRequest?.byUserId?.toString() === actor.sub;
+  sr.set('quitRequest', { reason, at: new Date(), byUserId: actor.sub });
+  await sr.save();
+  await logActivity({
+    entityType: 'SERVICE_REQUEST', entityId: serviceRequestId, user: actor,
+    action: 'QUIT_REQUESTED', module: 'service-requests', reason,
+  });
+  // Told once; asking again only updates the reason on the job.
+  if (!already) {
+    const who = (await UserModel.findById(actor.sub).select('name').lean())?.name ?? 'The technician';
+    for (const r of await officeRecipients(sr.branchId)) {
+      await trigger('JOB_QUIT_REQUESTED', {
+        recipient: { userId: r._id.toString() },
+        variables: { serviceRequestId, number: sr.number, reason, name: who },
+      });
+    }
+  }
+  return { quitRequest: sr.quitRequest, alreadyAsked: already };
 }

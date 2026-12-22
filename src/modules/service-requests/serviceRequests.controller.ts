@@ -6,8 +6,10 @@ import * as customerService from '../customers/customers.service';
 import { rankAssignmentCandidates } from '../../lib/assignmentEngine';
 import { sendSuccess, paramAsString } from '../../lib/apiResponse';
 import { ScopedRequest } from '../../middleware/permission.middleware';
-import { ForbiddenError, UnauthorizedError, InvalidTransitionError } from '../../lib/errors';
+import { ForbiddenError, UnauthorizedError, InvalidTransitionError, NotFoundError } from '../../lib/errors';
 import { ServiceRequestStatus } from './serviceRequests.model';
+import { isFieldRole, ownServiceRequestIds } from '../../lib/ownFieldScope';
+import { requestJobQuit } from '../../lib/jobAcceptance';
 
 export async function listServiceRequestsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
@@ -178,14 +180,30 @@ export async function dispatchHandler(req: ScopedRequest, res: Response, next: N
   } catch (error) { next(error); }
 }
 
+export async function quitJobHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user || !req.scope) throw new UnauthorizedError();
+    if (!isFieldRole(req.user.role)) throw new ForbiddenError('Only the technician on the job can ask to quit it');
+    const id = paramAsString(req.params.id);
+    // Only the job's own assignee, whatever scope the role has (404 otherwise).
+    const own = await ownServiceRequestIds(req.user);
+    if (!own.some((jobId) => jobId.toString() === id)) throw new NotFoundError('Job not found');
+    const { reason } = req.body as { reason: string };
+    const result = await requestJobQuit(id, reason, req.user);
+    sendSuccess(res, result, result.alreadyAsked ? 'The office already has your request; reason updated.' : 'Sent to the office. They will take the job back.');
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function cancelHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     if (!req.user || !req.scope) throw new UnauthorizedError();
     const id = paramAsString(req.params.id);
     const existing = await srService.getServiceRequest(id);
     await srService.assertOwnServiceRequestAccess(existing, req.scope, req.user);
-    const { reason } = req.body as { reason: string };
-    const sr = await srService.cancelServiceRequest(id, reason, req.user);
+    const { reason, notifyCustomer } = req.body as { reason: string; notifyCustomer?: boolean };
+    const sr = await srService.cancelServiceRequest(id, reason, req.user, { notifyCustomer });
     sendSuccess(res, sr, 'Service request cancelled successfully');
   } catch (err) {
     next(err);

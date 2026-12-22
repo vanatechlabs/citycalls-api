@@ -532,7 +532,8 @@ export async function updateStatus(id: string, toStatus: ServiceRequestStatus, a
     action: 'STATUS_CHANGED',
     module: 'service-requests',
     oldValue: { status: fromStatus },
-    newValue: { status: toStatus },
+    // `system` marks automatic steps (estimate sync), whose note is for staff.
+    newValue: { status: toStatus, ...(meta.system ? { system: true } : {}) },
     reason: meta.reason,
   });
   await recordAssigneeDecision(id, fromStatus, toStatus, actor, meta.reason);
@@ -743,7 +744,8 @@ export async function assignServiceRequest(id: string, input: AssignInput, actor
               ...(dispatch.subBranchId ? { subBranchId: dispatch.subBranchId } : {}),
               ...(acceptDueAt ? { acceptDueAt } : {}),
             },
-            $unset: { vendorTechnicianUserId: 1, gateAccess: 1, gateArrival: 1, ...(!dispatch.subBranchId ? { subBranchId: 1 } : {}), ...(!acceptDueAt ? { acceptDueAt: 1 } : {}) },
+            // A new assignee: any "please take this job back" from the old one is settled.
+            $unset: { vendorTechnicianUserId: 1, gateAccess: 1, gateArrival: 1, quitRequest: 1, ...(!dispatch.subBranchId ? { subBranchId: 1 } : {}), ...(!acceptDueAt ? { acceptDueAt: 1 } : {}) },
           },
           { session },
         );
@@ -817,7 +819,7 @@ export async function assignServiceRequest(id: string, input: AssignInput, actor
   return dispatch ? ServiceRequestModel.findById(id).orFail() : sr;
 }
 
-export async function cancelServiceRequest(id: string, reason: string, actor: AccessTokenPayload) {
+export async function cancelServiceRequest(id: string, reason: string, actor: AccessTokenPayload, options: { notifyCustomer?: boolean } = {}) {
   const sr = await ServiceRequestModel.findById(id).select('+gateAccess +gateArrival');
   if (!sr) throw new NotFoundError('Service request not found');
 
@@ -829,6 +831,7 @@ export async function cancelServiceRequest(id: string, reason: string, actor: Ac
   sr.cancelReason = reason;
   sr.set('gateAccess', undefined);
   sr.set('gateArrival', undefined);
+  sr.set('quitRequest', undefined);
   await sr.save();
 
   await logActivity({
@@ -841,11 +844,14 @@ export async function cancelServiceRequest(id: string, reason: string, actor: Ac
   });
 
   emitServiceRequestStatusChanged(id, { serviceRequestId: id, fromStatus, toStatus: 'CANCELLED' });
-  // Customer and technician both hear about it, after the reply.
-  void trigger('SERVICE_REQUEST_CANCELLED', {
-    recipient: { customerId: sr.customerId.toString() },
-    variables: { serviceRequestId: id, number: sr.number, status: 'CANCELLED' },
-  });
+  // Customer and technician both hear about it, after the reply. The office
+  // can skip the customer message when closing old/test jobs.
+  if (options.notifyCustomer !== false) {
+    void trigger('SERVICE_REQUEST_CANCELLED', {
+      recipient: { customerId: sr.customerId.toString() },
+      variables: { serviceRequestId: id, number: sr.number, status: 'CANCELLED' },
+    });
+  }
   void notifyJobAssignee(id, 'JOB_CANCELLED', { reason: reason ? `Reason: ${reason}` : '' }, { exceptUserId: actor.sub });
   return sr;
 }
@@ -1155,12 +1161,18 @@ export async function getServiceRequestActivityLog(serviceRequestId: string) {
 
   return logs.map((log) => {
     const user = log.userId as unknown as { name?: string } | undefined;
+    const before = log.oldValue as { status?: unknown } | undefined;
+    const after = log.newValue as { status?: unknown; system?: unknown } | undefined;
     return {
       id: log._id.toString(),
       action: log.action,
       actorName: user?.name ?? 'System',
       reason: log.reason,
       timestamp: log.timestamp.toISOString(),
+      // Lets the apps say "Estimate shared" instead of a bare "Status changed".
+      ...(typeof before?.status === 'string' ? { fromStatus: before.status } : {}),
+      ...(typeof after?.status === 'string' ? { toStatus: after.status } : {}),
+      ...(after?.system === true ? { system: true } : {}),
     };
   });
 }

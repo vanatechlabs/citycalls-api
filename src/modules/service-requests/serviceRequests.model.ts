@@ -130,6 +130,9 @@ export interface IServiceRequest extends Document {
   acceptDueAt?: Date;
   /** Last time a field assignee turned the job down (or let it lapse). */
   rejection?: { reason: string; at: Date; byUserId?: Types.ObjectId };
+  // The field assignee asked the office to take this (already accepted) job
+  // back; the office closes or reassigns it.
+  quitRequest?: { reason: string; at: Date; byUserId?: Types.ObjectId };
   createdBy: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -229,6 +232,11 @@ const serviceRequestSchema = new Schema<IServiceRequest>(
     },
     acceptDueAt: { type: Date },
     rejection: {
+      reason: { type: String },
+      at: { type: Date },
+      byUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+    },
+    quitRequest: {
       reason: { type: String },
       at: { type: Date },
       byUserId: { type: Schema.Types.ObjectId, ref: 'User' },

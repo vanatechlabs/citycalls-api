@@ -8,6 +8,10 @@ export const serviceNotificationDefaults: Record<string, Array<{
     { channel: 'IN_APP', bodyTemplate: 'Job {{number}} was turned down: {{reason}}. Please reassign it.', variables: ['number', 'reason'] },
     { channel: 'PUSH', bodyTemplate: 'Job {{number}} was turned down: {{reason}}. Please reassign it.', variables: ['number', 'reason'] },
   ],
+  JOB_QUIT_REQUESTED: [
+    { channel: 'IN_APP', subjectTemplate: 'Technician wants to drop a job', bodyTemplate: '{{name}} asked the office to take back job {{number}}: {{reason}}. Close or reassign it from the job page.', variables: ['name', 'number', 'reason'] },
+    { channel: 'PUSH', subjectTemplate: 'Technician wants to drop a job', bodyTemplate: '{{name}} asked the office to take back job {{number}}: {{reason}}.', variables: ['name', 'number', 'reason'] },
+  ],
   JOB_NOT_ACCEPTED: [
     { channel: 'IN_APP', bodyTemplate: 'Job {{number}} was not accepted within {{minutes}} minutes and is back for dispatch.', variables: ['number', 'minutes'] },
     { channel: 'PUSH', bodyTemplate: 'Job {{number}} was not accepted within {{minutes}} minutes and is back for dispatch.', variables: ['number', 'minutes'] },

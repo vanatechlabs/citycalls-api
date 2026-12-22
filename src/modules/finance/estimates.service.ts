@@ -142,16 +142,21 @@ export async function listEstimates(
   // Field technicians (OWN scope): only estimates on jobs assigned to them.
   await restrictToOwnJobs(filter, scope, user, params.serviceRequestId);
 
-  Object.assign(filter, await financeFilter(user));
+  // Both must hold. Merging the access rule into `filter` used to replace
+  // the job asked for with "any of my jobs", so a technician opening one job
+  // got the estimates/bills of all their jobs.
+  const scoped = { $and: [filter, await financeFilter(user)] };
   const skip = (params.page - 1) * params.limit;
   const [items, total] = await Promise.all([
-    EstimateModel.find(filter).skip(skip).limit(params.limit).sort({ createdAt: -1 }),
-    EstimateModel.countDocuments(filter),
+    EstimateModel.find(scoped).skip(skip).limit(params.limit).sort({ createdAt: -1 }),
+    EstimateModel.countDocuments(scoped),
   ]);
   return { items, meta: buildPaginationMeta(params.page, params.limit, total) };
 }
 
-export async function getEstimate(id: string, actor?: AccessTokenPayload) {
+// The caller must be passed: without it every read failed with
+// "Authentication required" (the field app's Create Final Invoice did).
+export async function getEstimate(id: string, actor: AccessTokenPayload) {
   const estimate = await EstimateModel.findById(id);
   if (!estimate) throw new NotFoundError('Estimate not found');
   await assertFinanceAccess(estimate, actor);

@@ -42,24 +42,43 @@ const DONE_STATUSES = ['SERVICE_COMPLETED', 'CUSTOMER_CONFIRMATION_PENDING', 'PA
 
 /** A location older than this is shown as "last seen", not used for distance. */
 const FRESH_LOCATION_MS = 12 * 60 * 60 * 1000;
+// "Live" on the Live Technicians map: the app sends a fix every few minutes
+// while it is open, so anything older is shown as an old position.
+const LIVE_LOCATION_MS = 15 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ids = (values: unknown[]) => values.map((v) => String(v));
 const km = (m: number) => Math.round(m / 100) / 10;
 
 // ─── Last known location ────────────────────────────────────────────────────
 
-export async function saveFieldLocation(userId: string, geo: LatLng, serviceRequestId?: string) {
-  await FieldLocationModel.updateOne(
-    { userId },
-    { $set: { geo: { lat: geo.lat, lng: geo.lng }, at: new Date(), ...(serviceRequestId ? { serviceRequestId } : {}) }, ...(!serviceRequestId ? { $unset: { serviceRequestId: 1 } } : {}) },
-    { upsert: true },
-  );
+/**
+ * Latest known spot of a field user. `recordedAt` is when the phone took the
+ * fix (kept within the last day and never in the future); a fix older than
+ * the one already saved is ignored, so a late, stale ping can't move the
+ * technician back on the live map.
+ */
+export async function saveFieldLocation(userId: string, geo: LatLng, serviceRequestId?: string, recordedAt?: Date) {
+  const now = Date.now();
+  const at = recordedAt && Number.isFinite(recordedAt.getTime())
+    ? new Date(Math.min(now, Math.max(now - DAY_MS, recordedAt.getTime())))
+    : new Date(now);
+  try {
+    await FieldLocationModel.updateOne(
+      { userId, $or: [{ at: { $lte: at } }, { at: { $exists: false } }] },
+      { $set: { geo: { lat: geo.lat, lng: geo.lng }, at, ...(serviceRequestId ? { serviceRequestId } : {}) }, ...(!serviceRequestId ? { $unset: { serviceRequestId: 1 } } : {}) },
+      { upsert: true },
+    );
+  } catch (error) {
+    // A newer fix is already saved (the upsert hit the unique userId): keep it.
+    if ((error as { code?: number }).code !== 11000) throw error;
+  }
 }
 
-/** "I'm on duty here" from the field app (app opened / resumed). Field roles only. */
-export async function recordOwnLocation(user: AccessTokenPayload, geo: LatLng) {
+/** "I'm on duty here" from the field app (open, resume, every few minutes). Field roles only. */
+export async function recordOwnLocation(user: AccessTokenPayload, geo: LatLng & { recordedAt?: string }) {
   if (!isFieldRole(user.role)) throw new ForbiddenError('Only field staff share a location');
-  await saveFieldLocation(user.sub, geo);
+  await saveFieldLocation(user.sub, geo, undefined, geo.recordedAt ? new Date(geo.recordedAt) : undefined);
   return { saved: true };
 }
 
@@ -150,7 +169,7 @@ export async function listLiveTechnicians(params: { branchId?: string }, scope: 
       signedIn: !!input.lastLoginAt,
       lastLoginAt: input.lastLoginAt ?? null,
       state,
-      location: loc ? { lat: loc.geo.lat, lng: loc.geo.lng, at: loc.at, fresh: now.getTime() - loc.at.getTime() < FRESH_LOCATION_MS } : null,
+      location: loc ? { lat: loc.geo.lat, lng: loc.geo.lng, at: loc.at, fresh: now.getTime() - loc.at.getTime() < LIVE_LOCATION_MS } : null,
       openJobs: open.length,
       todayJobs: today.length,
       doneToday,

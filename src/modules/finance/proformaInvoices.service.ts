@@ -79,16 +79,21 @@ export async function listProformaInvoices(
   }
   await restrictToOwnJobs(filter, scope, user, params.serviceRequestId);
 
-  Object.assign(filter, await financeFilter(user));
+  // Both must hold. Merging the access rule into `filter` used to replace
+  // the job asked for with "any of my jobs", so a technician opening one job
+  // got the estimates/bills of all their jobs.
+  const scoped = { $and: [filter, await financeFilter(user)] };
   const skip = (params.page - 1) * params.limit;
   const [items, total] = await Promise.all([
-    ProformaInvoiceModel.find(filter).skip(skip).limit(params.limit).sort({ createdAt: -1 }),
-    ProformaInvoiceModel.countDocuments(filter),
+    ProformaInvoiceModel.find(scoped).skip(skip).limit(params.limit).sort({ createdAt: -1 }),
+    ProformaInvoiceModel.countDocuments(scoped),
   ]);
   return { items, meta: buildPaginationMeta(params.page, params.limit, total) };
 }
 
-export async function getProformaInvoice(id: string, actor?: AccessTokenPayload) {
+// The caller must be passed: without it every read failed with
+// "Authentication required" (the field app's Create Final Invoice did).
+export async function getProformaInvoice(id: string, actor: AccessTokenPayload) {
   const proforma = await ProformaInvoiceModel.findById(id);
   if (!proforma) throw new NotFoundError('Proforma invoice not found');
   await assertFinanceAccess(proforma, actor);
@@ -151,11 +156,11 @@ export async function assertConvertible(id: string) {
   return proforma;
 }
 
-export async function markConverted(id: string, actor: AccessTokenPayload) {
+export async function markConverted(id: string, actor: AccessTokenPayload, options: { system?: boolean } = {}) {
   const proforma = await ProformaInvoiceModel.findById(id);
   if (!proforma) throw new NotFoundError('Proforma invoice not found');
   if (proforma.status === 'CONVERTED') return;
-  assertValidTransition('PROFORMA_INVOICE', proforma.status, 'CONVERTED', actor.role);
+  assertValidTransition('PROFORMA_INVOICE', proforma.status, 'CONVERTED', actor.role, { system: options.system });
   proforma.status = 'CONVERTED';
   await proforma.save();
 }

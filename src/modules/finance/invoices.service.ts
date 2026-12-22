@@ -20,10 +20,17 @@ import { isCustomerRole, resolveOwnCustomerId } from '../../lib/ownCustomerScope
 import { restrictToOwnJobs } from '../../lib/ownFieldScope';
 import { applyBookingPrepayment } from './bookingPrepayment';
 
-export async function convertProformaToInvoice(proformaId: string, actor: AccessTokenPayload) {
-  assertFinanceStaff(actor);
+/**
+ * Final invoice from an accepted bill. Staff call it from the field app or
+ * admin; `onAccept` is the customer's own Accept tap, which issues the
+ * invoice straight away so both apps can take the payment without anyone
+ * pressing Create Final Invoice.
+ */
+export async function convertProformaToInvoice(proformaId: string, actor: AccessTokenPayload, options: { onAccept?: boolean } = {}) {
+  if (!options.onAccept) assertFinanceStaff(actor);
+  const system = options.onAccept === true;
   const existing = await InvoiceModel.findOne({ proformaInvoiceId: proformaId });
-  if (existing) { await assertFinanceAccess(existing, actor); await proformaService.markConverted(proformaId, actor); return existing; }
+  if (existing) { await assertFinanceAccess(existing, actor); await proformaService.markConverted(proformaId, actor, { system }); return existing; }
   const proforma = await proformaService.assertConvertible(proformaId);
   await assertFinanceAccess(proforma, actor);
 
@@ -50,7 +57,7 @@ export async function convertProformaToInvoice(proformaId: string, actor: Access
     status: 'ISSUED',
   } }, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true });
 
-  await proformaService.markConverted(proformaId, actor);
+  await proformaService.markConverted(proformaId, actor, { system });
   const prepaid = await applyBookingPrepayment(invoice);
 
   await logActivity({
@@ -179,16 +186,21 @@ export async function listInvoices(
   // Field technicians (OWN scope): only invoices on jobs assigned to them.
   await restrictToOwnJobs(filter, scope, user, params.serviceRequestId);
 
-  Object.assign(filter, await financeFilter(user));
+  // Both must hold. Merging the access rule into `filter` used to replace
+  // the job asked for with "any of my jobs", so a technician opening one job
+  // got the estimates/bills of all their jobs.
+  const scoped = { $and: [filter, await financeFilter(user)] };
   const skip = (params.page - 1) * params.limit;
   const [items, total] = await Promise.all([
-    InvoiceModel.find(filter).skip(skip).limit(params.limit).sort({ createdAt: -1 }),
-    InvoiceModel.countDocuments(filter),
+    InvoiceModel.find(scoped).skip(skip).limit(params.limit).sort({ createdAt: -1 }),
+    InvoiceModel.countDocuments(scoped),
   ]);
   return { items, meta: buildPaginationMeta(params.page, params.limit, total) };
 }
 
-export async function getInvoice(id: string, actor?: AccessTokenPayload) {
+// The caller must be passed: without it every read failed with
+// "Authentication required" (the field app's Create Final Invoice did).
+export async function getInvoice(id: string, actor: AccessTokenPayload) {
   const invoice = await InvoiceModel.findById(id);
   if (!invoice) throw new NotFoundError('Invoice not found');
   if (actor && isCustomerRole(actor.role)) {

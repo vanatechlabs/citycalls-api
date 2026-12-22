@@ -88,6 +88,13 @@ export const dispatchSchema = z.object({
 
 export const cancelSchema = z.object({
   reason: z.string().min(1),
+  // false when the office closes an old/test job: no "booking cancelled" message.
+  notifyCustomer: z.boolean().optional(),
+});
+
+// The field assignee asks the office to take back a job they already accepted.
+export const quitJobSchema = z.object({
+  reason: z.string().trim().min(2, 'Tell the office why').max(300),
 });
 
 export const reopenSchema = z.object({

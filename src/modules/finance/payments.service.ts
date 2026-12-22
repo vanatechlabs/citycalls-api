@@ -115,7 +115,9 @@ export async function listPaymentsForInvoice(invoiceId: string, actor?: AccessTo
   return PaymentReceiptModel.find({ invoiceId }).sort({ createdAt: -1 });
 }
 
-export async function getPaymentReceipt(id: string, actor?: AccessTokenPayload) {
+// The caller must be passed: without it every read failed with
+// "Authentication required" (the field app's Create Final Invoice did).
+export async function getPaymentReceipt(id: string, actor: AccessTokenPayload) {
   const receipt = await PaymentReceiptModel.findById(id);
   if (!receipt) throw new NotFoundError('Payment receipt not found');
   const invoice = await InvoiceModel.findById(receipt.invoiceId);

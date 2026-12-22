@@ -47,6 +47,7 @@ export async function listEstimatesHandler(req: ScopedRequest, res: Response, ne
 
 export async function getEstimateHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
+    if (!req.user) throw new UnauthorizedError();
     const estimate = await estimatesService.getEstimate(paramAsString(req.params.id), req.user);
     await ownJob(req, estimate.serviceRequestId);
     sendSuccess(res, estimate, 'Estimate fetched successfully');
@@ -121,7 +122,8 @@ export async function listProformaInvoicesHandler(req: ScopedRequest, res: Respo
 
 export async function getProformaInvoiceHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
-    const proforma = await proformaService.getProformaInvoice(paramAsString(req.params.id));
+    if (!req.user) throw new UnauthorizedError();
+    const proforma = await proformaService.getProformaInvoice(paramAsString(req.params.id), req.user);
     await ownJob(req, proforma.serviceRequestId);
     sendSuccess(res, proforma, 'Proforma invoice fetched successfully');
   } catch (err) {
@@ -133,7 +135,7 @@ export async function shareProformaInvoiceHandler(req: ScopedRequest, res: Respo
   try {
     if (!req.user) throw new UnauthorizedError();
     const { channels } = req.body as { channels: string[] };
-    await ownJob(req, (await proformaService.getProformaInvoice(paramAsString(req.params.id))).serviceRequestId);
+    await ownJob(req, (await proformaService.getProformaInvoice(paramAsString(req.params.id), req.user)).serviceRequestId);
     const proforma = await proformaService.shareProformaInvoice(paramAsString(req.params.id), channels, req.user);
     sendSuccess(res, proforma, 'Proforma invoice shared successfully');
   } catch (err) {
@@ -156,6 +158,11 @@ export async function acceptProformaInvoiceHandler(req: ScopedRequest, res: Resp
   try {
     if (!req.user) throw new UnauthorizedError();
     const proforma = await proformaService.acceptProformaInvoice(paramAsString(req.params.id), req.user);
+    // Issue the final invoice now, so "Pay Online" (customer) and Cash/UPI
+    // (technician) show up at once. If it fails the bill stays accepted and
+    // the technician's Create Final Invoice still works.
+    await invoicesService.convertProformaToInvoice(proforma.id, req.user, { onAccept: true })
+      .catch((error) => console.error(`[finance] invoice after accepting bill ${proforma.id} failed`, error));
     sendSuccess(res, proforma, 'Proforma invoice accepted successfully');
   } catch (err) {
     next(err);
@@ -165,7 +172,7 @@ export async function acceptProformaInvoiceHandler(req: ScopedRequest, res: Resp
 export async function convertProformaHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     if (!req.user) throw new UnauthorizedError();
-    await ownJob(req, (await proformaService.getProformaInvoice(paramAsString(req.params.id))).serviceRequestId);
+    await ownJob(req, (await proformaService.getProformaInvoice(paramAsString(req.params.id), req.user)).serviceRequestId);
     const invoice = await invoicesService.convertProformaToInvoice(paramAsString(req.params.id), req.user);
     sendSuccess(res, invoice, 'Proforma invoice converted to invoice successfully', null, 201);
   } catch (err) {
@@ -197,6 +204,7 @@ export async function listInvoicesHandler(req: ScopedRequest, res: Response, nex
 
 export async function getInvoiceHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
+    if (!req.user) throw new UnauthorizedError();
     const invoice = await invoicesService.getInvoice(paramAsString(req.params.id), req.user);
     await ownJob(req, invoice.serviceRequestId);
     sendSuccess(res, invoice, 'Invoice fetched successfully');
@@ -243,6 +251,7 @@ export async function recordPaymentHandler(req: ScopedRequest, res: Response, ne
 
 export async function listPaymentsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
+    if (!req.user) throw new UnauthorizedError();
     await ownJob(req, (await invoicesService.getInvoice(paramAsString(req.params.id), req.user)).serviceRequestId);
     const receipts = await paymentsService.listPaymentsForInvoice(paramAsString(req.params.id), req.user);
     sendSuccess(res, receipts, 'Payment receipts fetched successfully');
@@ -253,6 +262,7 @@ export async function listPaymentsHandler(req: ScopedRequest, res: Response, nex
 
 export async function getPaymentReceiptHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
+    if (!req.user) throw new UnauthorizedError();
     const receipt = await paymentsService.getPaymentReceipt(paramAsString(req.params.id), req.user);
     sendSuccess(res, receipt, 'Payment receipt fetched successfully');
   } catch (err) {
