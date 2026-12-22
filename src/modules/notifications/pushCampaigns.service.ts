@@ -5,6 +5,7 @@ import { CustomerModel } from '../customers/customers.model';
 import { EmployeeModel } from '../employees/employees.model';
 import { UserModel } from '../users/users.model';
 import { isPushEnabled, sendPush } from '../../lib/pushAdapter';
+import { dropDeadStaffTokens } from '../../lib/staffPushTokens';
 import { emitNotificationNew } from '../../realtime';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
@@ -12,7 +13,6 @@ import type { AccessTokenPayload } from '../../lib/jwt';
 
 export const BROADCAST_TRIGGER = 'ADMIN_BROADCAST';
 const FIELD_APP_ROLES = ['EMPLOYEE', 'TECHNICIAN', 'VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_TECHNICIAN'];
-const VENDOR_USER_ROLES = ['VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_TECHNICIAN'];
 
 export interface CreatePushCampaignInput {
   id?: string;
@@ -49,9 +49,6 @@ export function nextDailySendAt(previous: Date, dailyTime: string | undefined, n
 interface Recipient {
   userId?: string;
   tokens: string[];
-  // Where a dead token gets removed from.
-  source: 'CUSTOMER' | 'EMPLOYEE' | 'USER';
-  ownerId: string;
   app: 'CUSTOMER' | 'VENDOR';
 }
 
@@ -63,34 +60,35 @@ async function customerRecipients(): Promise<Recipient[]> {
   return customers.map((c) => ({
     userId: c.userId?.toString(),
     tokens: c.fcmTokens ?? [],
-    source: 'CUSTOMER' as const,
-    ownerId: c._id.toString(),
     app: 'CUSTOMER' as const,
   }));
 }
 
-// Everyone who signs in to the CityCalls Field app: company technicians
-// (tokens on their Employee record) and vendor staff (tokens on their User).
+// Everyone who signs in to the CityCalls Field app: employees, technicians and
+// vendor staff. A phone token can sit on the Employee record or on the User
+// (see lib/staffPushTokens.ts), so both are read for every person.
 async function fieldAppRecipients(): Promise<Recipient[]> {
   const users = await UserModel.find(
     { role: { $in: FIELD_APP_ROLES }, status: 'ACTIVE' },
-    { role: 1, fcmTokens: 1 }
+    { fcmTokens: 1 }
   ).lean();
-  const activeIds = users.map((u) => u._id);
-  const employees = await EmployeeModel.find({ userId: { $in: activeIds } }, { userId: 1, fcmTokens: 1 }).lean();
-  const byEmployee = new Set(employees.map((e) => e.userId.toString()));
-  const out: Recipient[] = employees.map((e) => ({
-    userId: e.userId.toString(),
-    tokens: e.fcmTokens ?? [],
-    source: 'EMPLOYEE' as const,
-    ownerId: e._id.toString(),
-    app: 'VENDOR' as const,
-  }));
-  for (const u of users) {
-    if (byEmployee.has(u._id.toString()) || !VENDOR_USER_ROLES.includes(u.role)) continue;
-    out.push({ userId: u._id.toString(), tokens: u.fcmTokens ?? [], source: 'USER', ownerId: u._id.toString(), app: 'VENDOR' });
+  const employees = await EmployeeModel.find(
+    { userId: { $in: users.map((u) => u._id) } },
+    { userId: 1, fcmTokens: 1 }
+  ).lean();
+  const employeeTokens = new Map<string, string[]>();
+  for (const e of employees) {
+    const id = e.userId.toString();
+    employeeTokens.set(id, [...(employeeTokens.get(id) ?? []), ...(e.fcmTokens ?? [])]);
   }
-  return out;
+  return users.map((u) => {
+    const id = u._id.toString();
+    return {
+      userId: id,
+      tokens: [...new Set([...(employeeTokens.get(id) ?? []), ...(u.fcmTokens ?? [])])],
+      app: 'VENDOR' as const,
+    };
+  });
 }
 
 async function recipientsFor(audience: PushAudience): Promise<Recipient[]> {
@@ -225,16 +223,14 @@ export async function cancelPushCampaign(id: string, actor: AccessTokenPayload) 
   throw new ConflictError('Only a scheduled message can be cancelled', 'PUSH_CAMPAIGN_NOT_SCHEDULED');
 }
 
-async function dropDeadTokens(recipients: Recipient[], dead: Set<string>) {
+// Firebase only rejects a token for good when that phone can never get it,
+// so it is removed from every record that holds it.
+async function dropDeadTokens(dead: Set<string>) {
   if (dead.size === 0) return;
   const tokens = [...dead];
-  const owners = (source: Recipient['source']) => recipients
-    .filter((r) => r.source === source && r.tokens.some((t) => dead.has(t)))
-    .map((r) => r.ownerId);
   await Promise.all([
-    CustomerModel.updateMany({ _id: { $in: owners('CUSTOMER') } }, { $pull: { fcmTokens: { $in: tokens } } }),
-    EmployeeModel.updateMany({ _id: { $in: owners('EMPLOYEE') } }, { $pull: { fcmTokens: { $in: tokens } } }),
-    UserModel.updateMany({ _id: { $in: owners('USER') } }, { $pull: { fcmTokens: { $in: tokens } } }),
+    CustomerModel.updateMany({ fcmTokens: { $in: tokens } }, { $pull: { fcmTokens: { $in: tokens } } }),
+    dropDeadStaffTokens(tokens),
   ]);
 }
 
@@ -301,7 +297,7 @@ export async function dispatchPushCampaign(id: string): Promise<void> {
         stats.failed += result.failureCount;
         result.invalidTokens.forEach((t) => dead.add(t));
       }
-      await dropDeadTokens(recipients, dead);
+      await dropDeadTokens(dead);
     }
 
     await PushCampaignModel.updateOne(

@@ -10,8 +10,9 @@ const router = Router();
 router.get('/employees', authMiddleware, requirePermission('employees', 'view'), validate(listEmployeesQuerySchema, 'query'), ctrl.listEmployeesHandler);
 // Must precede '/employees/:id' — otherwise Express would match "me" as :id.
 router.get('/employees/me', authMiddleware, requirePermission('employees', 'view'), ctrl.getOwnEmployeeHandler);
-router.post('/employees/me/fcm-token', authMiddleware, requirePermission('employees', 'edit'), validate(fcmTokenSchema), ctrl.registerFcmTokenHandler);
-router.delete('/employees/me/fcm-token', authMiddleware, requirePermission('employees', 'edit'), validate(fcmTokenSchema), ctrl.unregisterFcmTokenHandler);
+// Own phone only, so any signed-in field user may call these.
+router.post('/employees/me/fcm-token', authMiddleware, validate(fcmTokenSchema), ctrl.registerFcmTokenHandler);
+router.delete('/employees/me/fcm-token', authMiddleware, validate(fcmTokenSchema), ctrl.unregisterFcmTokenHandler);
 router.patch('/employees/me/availability', authMiddleware, requirePermission('employees', 'edit'), validate(updateAvailabilitySchema), ctrl.updateOwnAvailabilityHandler);
 router.get('/employees/:id', authMiddleware, requirePermission('employees', 'view'), ctrl.getEmployeeHandler);
 router.post('/employees', authMiddleware, requirePermission('employees', 'create'), validate(createEmployeeSchema), ctrl.createEmployeeHandler);

@@ -12,6 +12,8 @@ import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../../lib
 import { UnauthorizedError, NotFoundError, AppError } from '../../lib/errors';
 import { env } from '../../config/env';
 import { trigger } from '../../lib/notifications';
+import { claimStaffPushToken, releaseStaffPushToken, staffPushTokens, dropDeadStaffTokens } from '../../lib/staffPushTokens';
+import { isPushEnabled, sendPush } from '../../lib/pushAdapter';
 import { Persona, personaFor, asCustomer, actsAsCustomer } from '../../lib/customerPersona';
 
 interface SessionMeta {
@@ -345,16 +347,70 @@ export async function getMe(userId: string, persona?: Persona) {
   return { ...obj, permissions };
 }
 
-// Push tokens stored on the User itself — for vendor staff, who have no
-// Employee/Customer record to hang them on. A device token belongs to one
-// account at a time, so it is pulled from any other user first (shared phone,
-// logout + login as someone else).
+// Field app push tokens (vendor staff, and technicians too): see
+// lib/staffPushTokens.ts for where each one is kept.
 export async function registerUserFcmToken(userId: string, token: string): Promise<void> {
-  await UserModel.updateMany({ _id: { $ne: userId }, fcmTokens: token }, { $pull: { fcmTokens: token } });
-  const res = await UserModel.updateOne({ _id: userId }, { $addToSet: { fcmTokens: token } });
-  if (res.matchedCount === 0) throw new NotFoundError('User not found');
+  await claimStaffPushToken(userId, token);
 }
 
 export async function unregisterUserFcmToken(userId: string, token: string): Promise<void> {
-  await UserModel.updateOne({ _id: userId }, { $pull: { fcmTokens: token } });
+  await releaseStaffPushToken(userId, token);
+}
+
+export interface TestPushResult {
+  firebaseReady: boolean;
+  /** Field-app phones saved for this account. */
+  devices: number;
+  /** Whether the phone asking is one of them (null when it didn't send its token). */
+  thisPhoneSaved: boolean | null;
+  delivered: number;
+  failed: number;
+  /** Plain-words reason when nothing arrived, else null. */
+  reason: string | null;
+}
+
+const TEST_PUSH_ERRORS: Record<string, string> = {
+  'messaging/sender-id-mismatch': 'This app build belongs to a different Firebase project than the server key.',
+  'messaging/mismatched-credential': 'This app build belongs to a different Firebase project than the server key.',
+  'messaging/registration-token-not-registered': 'This phone\'s saved token has expired.',
+  'messaging/invalid-registration-token': 'This phone\'s saved token is not valid.',
+  'messaging/third-party-auth-error': 'Firebase could not reach the phone service.',
+};
+
+/** Sends a test notification to the caller's own field-app phones and says what happened. */
+export async function sendTestPushToSelf(userId: string, token?: string): Promise<TestPushResult> {
+  const tokens = await staffPushTokens(userId);
+  const base = {
+    firebaseReady: isPushEnabled(),
+    devices: tokens.length,
+    thisPhoneSaved: token ? tokens.includes(token) : null,
+    delivered: 0,
+    failed: 0,
+  };
+  if (!base.firebaseReady) {
+    return { ...base, reason: 'Notifications are off on the server: the Firebase key is not set. Ask your admin to upload it on the Notifications page.' };
+  }
+  if (tokens.length === 0) {
+    return { ...base, reason: 'No phone is saved for this account yet. Tap Fix and allow notifications.' };
+  }
+  try {
+    const result = await sendPush({
+      tokens,
+      title: 'CityCalls test ✅',
+      body: 'Notifications are working on this phone.',
+      data: { triggerKey: 'PUSH_TEST' },
+    });
+    await dropDeadStaffTokens(result.invalidTokens);
+    const out = { ...base, delivered: result.successCount, failed: result.failureCount };
+    if (result.successCount === 0) {
+      const why = (result.errorCodes ?? []).map((c) => TEST_PUSH_ERRORS[c] ?? c).join(' ');
+      return { ...out, reason: `Firebase did not deliver it. ${why || 'Unknown error.'} Tap Fix to save this phone again.`.trim() };
+    }
+    if (base.thisPhoneSaved === false) {
+      return { ...out, reason: 'Sent to your other phone, but this phone is not saved. Tap Fix.' };
+    }
+    return { ...out, reason: null };
+  } catch (error) {
+    return { ...base, reason: `Firebase send failed: ${error instanceof Error ? error.message : 'unknown error'}`.slice(0, 300) };
+  }
 }

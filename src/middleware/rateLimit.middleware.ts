@@ -73,3 +73,19 @@ export const publicApiRateLimit = rateLimit({
     errors: [{ field: 'general', code: 'RATE_LIMITED', message: 'Too many requests' }],
   },
 });
+
+// "Send test notification" in the field app: a few taps per person is plenty.
+// Runs after authMiddleware, so it is counted per account, not per network.
+export const testPushRateLimit = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 6,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `test-push:${(req as { user?: { sub?: string } }).user?.sub ?? 'anonymous'}`,
+  message: {
+    success: false,
+    message: 'Too many test notifications. Try again in a few minutes.',
+    data: null,
+    errors: [{ field: 'general', code: 'RATE_LIMITED', message: 'Too many test notifications' }],
+  },
+});

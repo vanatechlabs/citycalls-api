@@ -39,7 +39,8 @@ interface ResolvedContact {
   email?: string;
   customerId?: string;
   employeeId?: string;
-  // Set when fcmTokens came from the User document (vendor staff).
+  // Set when some fcmTokens came from the User document (vendor staff, or a
+  // technician whose phone was saved before their Employee record existed).
   userTokensId?: string;
   fcmTokens?: string[];
   audience: 'CUSTOMER' | 'STAFF' | 'VENDOR';
@@ -99,17 +100,18 @@ async function resolveContact(recipient: TriggerRecipient): Promise<ResolvedCont
     }
   }
 
-  // Vendor staff have neither a Customer nor an Employee record — their
-  // tokens live on the User (POST /auth/me/fcm-token).
-  if ((!resolved.fcmTokens || resolved.fcmTokens.length === 0) && resolved.userId && !resolved.customerId && !resolved.employeeId) {
+  // Field app phones can also sit on the User: vendor staff always, and a
+  // technician whose token was saved before their Employee record existed.
+  // Both are read so neither kind of phone is missed.
+  if (resolved.userId && !resolved.customerId) {
     const user = await UserModel.findById(resolved.userId).select('fcmTokens').lean();
     if (user?.fcmTokens?.length) {
-      resolved.fcmTokens = user.fcmTokens;
+      resolved.fcmTokens = [...new Set([...(resolved.fcmTokens ?? []), ...user.fcmTokens])];
       resolved.userTokensId = resolved.userId;
     }
   }
 
-  resolved.audience = resolved.customerId ? 'CUSTOMER' : resolved.userTokensId ? 'VENDOR' : 'STAFF';
+  resolved.audience = resolved.customerId ? 'CUSTOMER' : resolved.userTokensId && !resolved.employeeId ? 'VENDOR' : 'STAFF';
   return resolved;
 }
 export async function trigger(triggerKey: string, context: TriggerContext, options?: { requireWhatsApp?: boolean }): Promise<void> {
@@ -245,10 +247,9 @@ async function deliverOne(
           if (result.invalidTokens.length > 0) {
             if (contact.customerId) {
               await CustomerModel.updateOne({ _id: contact.customerId }, { $pull: { fcmTokens: { $in: result.invalidTokens } } });
-            } else if (contact.employeeId) {
-              await EmployeeModel.updateOne({ _id: contact.employeeId }, { $pull: { fcmTokens: { $in: result.invalidTokens } } });
-            } else if (contact.userTokensId) {
-              await UserModel.updateOne({ _id: contact.userTokensId }, { $pull: { fcmTokens: { $in: result.invalidTokens } } });
+            } else {
+              if (contact.employeeId) await EmployeeModel.updateOne({ _id: contact.employeeId }, { $pull: { fcmTokens: { $in: result.invalidTokens } } });
+              if (contact.userTokensId) await UserModel.updateOne({ _id: contact.userTokensId }, { $pull: { fcmTokens: { $in: result.invalidTokens } } });
             }
           }
           if (result.successCount > 0) {

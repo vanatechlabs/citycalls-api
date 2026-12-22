@@ -143,6 +143,9 @@ export interface SendPushResult {
   // removes these from the recipient's stored token list so they aren't
   // retried forever on every future notification.
   invalidTokens: string[];
+  // Distinct Firebase error codes for the failed tokens (e.g.
+  // messaging/sender-id-mismatch), so a "why didn't it arrive" check can say why.
+  errorCodes?: string[];
 }
 
 export async function sendPush(input: SendPushInput): Promise<SendPushResult> {
@@ -167,6 +170,9 @@ export async function sendPush(input: SendPushInput): Promise<SendPushResult> {
     result.successCount += response.successCount;
     result.failureCount += response.failureCount;
     response.responses.forEach((r: { success: boolean; error?: { code?: string } }, i: number) => {
+      if (!r.success && r.error?.code && !result.errorCodes?.includes(r.error.code)) {
+        result.errorCodes = [...(result.errorCodes ?? []), r.error.code];
+      }
       if (!r.success && (r.error?.code === 'messaging/invalid-registration-token' || r.error?.code === 'messaging/registration-token-not-registered')) {
         result.invalidTokens.push(tokens[i]);
       }

@@ -9,6 +9,7 @@ import {
   PasswordResetRequestInput,
   PasswordResetInput,
   FcmTokenInput,
+  TestPushInput,
 } from './auth.validation';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { UnauthorizedError } from '../../lib/errors';
@@ -148,6 +149,18 @@ export async function unregisterFcmTokenHandler(req: AuthenticatedRequest, res: 
     const { token } = req.body as FcmTokenInput;
     await authService.unregisterUserFcmToken(req.user.sub, token);
     sendSuccess(res, null, 'Push token unregistered successfully');
+  } catch (err) {
+    next(err);
+  }
+}
+
+// Own phones only: lets the field app check push end to end.
+export async function testPushHandler(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    const { token } = req.body as TestPushInput;
+    const result = await authService.sendTestPushToSelf(req.user.sub, token);
+    sendSuccess(res, result, result.reason ? 'Test notification not delivered' : 'Test notification sent');
   } catch (err) {
     next(err);
   }

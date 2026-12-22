@@ -4,6 +4,7 @@ import { buildPaginationMeta } from '../../lib/apiResponse';
 import { applyScopeFilter } from '../../lib/scopeFilter';
 import { DataScope } from '../users/users.types';
 import { AccessTokenPayload } from '../../lib/jwt';
+import { claimStaffPushToken, releaseStaffPushToken } from '../../lib/staffPushTokens';
 
 interface ListParams {
   page: number;
@@ -42,16 +43,17 @@ export async function getOwnEmployee(userId: string) {
   if (!employee) throw new NotFoundError('No employee record linked to this account');
   return employee;
 }
+// Self-only, so no role permission is needed (a missing employees.edit grant
+// used to 403 here and the phone never got pushes). A technician without an
+// Employee record yet keeps the token on their User instead of losing it.
 export async function registerFcmToken(userId: string, token: string) {
-  const employee = await EmployeeModel.findOneAndUpdate({ userId }, { $addToSet: { fcmTokens: token } }, { new: true });
-  if (!employee) throw new NotFoundError('No employee record linked to this account');
-  return employee;
+  const storedOn = await claimStaffPushToken(userId, token);
+  return { storedOn };
 }
 
 export async function unregisterFcmToken(userId: string, token: string) {
-  const employee = await EmployeeModel.findOneAndUpdate({ userId }, { $pull: { fcmTokens: token } }, { new: true });
-  if (!employee) throw new NotFoundError('No employee record linked to this account');
-  return employee;
+  await releaseStaffPushToken(userId, token);
+  return null;
 }
 
 export async function createEmployee(data: Record<string, unknown>) {

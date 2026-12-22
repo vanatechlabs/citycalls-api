@@ -13,6 +13,7 @@ import {
   revokeAllSessionsHandler,
   registerFcmTokenHandler,
   unregisterFcmTokenHandler,
+  testPushHandler,
 } from './auth.controller';
 import { validate } from '../../middleware/validate.middleware';
 import { authMiddleware } from '../../middleware/auth.middleware';
@@ -24,8 +25,9 @@ import {
   passwordResetRequestSchema,
   passwordResetSchema,
   fcmTokenSchema,
+  testPushSchema,
 } from './auth.validation';
-import { authRateLimit, otpRateLimit } from '../../middleware/rateLimit.middleware';
+import { authRateLimit, otpRateLimit, testPushRateLimit } from '../../middleware/rateLimit.middleware';
 
 // Routes match docs/11-complete-api-contracts.md §1.1 and §2 (Auth row).
 const router = Router();
@@ -43,6 +45,7 @@ router.post('/password/reset', authRateLimit, validate(passwordResetSchema), pas
 router.get('/me', authMiddleware, meHandler);
 router.post('/me/fcm-token', authMiddleware, validate(fcmTokenSchema), registerFcmTokenHandler);
 router.delete('/me/fcm-token', authMiddleware, validate(fcmTokenSchema), unregisterFcmTokenHandler);
+router.post('/me/test-push', authMiddleware, testPushRateLimit, validate(testPushSchema), testPushHandler);
 
 router.get('/sessions', authMiddleware, listSessionsHandler);
 router.delete('/sessions/:id', authMiddleware, revokeSessionHandler);
