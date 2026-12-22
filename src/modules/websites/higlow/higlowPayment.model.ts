@@ -8,6 +8,8 @@ export interface HiGlowQuote {
   categoryName: string;
   duration: number;
   total: number;
+  // Home-visit-only service ("Salon at Home").
+  atHome?: boolean;
 }
 
 // One Razorpay order for an online-paid HiGlow booking. The booking becomes

@@ -4,7 +4,8 @@ import { ActorSnapshot, actorSnapshotSchema } from '../../lib/actor';
 // Enquiry Section: what visitors send from the website — the floating
 // "Quick Book" form and the Contact page's "Send a Message" form. Staff work
 // through them as Pending → Contacted → Resolved.
-export const ENQUIRY_TYPES = ['QUICK_BOOKING', 'CONTACT'] as const;
+// HIGLOW_QUICK_BOOKING: the HiGlow website's (higlow.in) Quick Book form.
+export const ENQUIRY_TYPES = ['QUICK_BOOKING', 'CONTACT', 'HIGLOW_QUICK_BOOKING'] as const;
 export type EnquiryType = (typeof ENQUIRY_TYPES)[number];
 
 export const ENQUIRY_STATUSES = ['PENDING', 'CONTACTED', 'RESOLVED'] as const;

@@ -1,6 +1,21 @@
-import { HIGLOW_CATEGORIES, HIGLOW_SERVICES, publicHiGlowCatalog } from './higlowCatalog';
+import DEFAULTS from './content/higlowContent.defaults.json';
 import { createHiGlowBookingSchema, istDateString } from './higlowBookings.validation';
 import { HIGLOW_SALON, quoteHiGlowBooking, toHiGlowRegistration } from './higlowBookings.service';
+
+// The menu and cities come from the saved HiGlow content; here, the defaults.
+jest.mock('./content/higlowContent.service', () => {
+  const content = jest.requireActual('./content/higlowContent.defaults.json');
+  return {
+    findHiGlowService: async (slug: string) => {
+      for (const category of content.catalog.categories) {
+        const service = category.services.find((s: { slug: string; active: boolean }) => s.slug === slug && s.active);
+        if (category.active && service) return { service, category };
+      }
+      return null;
+    },
+    getHiGlowCities: async () => content.locations.cities.map((c: { name: string }) => c.name),
+  };
+});
 
 const validBooking = {
   serviceSlug: 'gold-facial',
@@ -13,58 +28,40 @@ const validBooking = {
   paymentMode: 'ONLINE',
 };
 
-describe('HiGlow catalog', () => {
-  it('has unique slugs and names, a real price and a known category for every service', () => {
-    expect(new Set(HIGLOW_SERVICES.map((s) => s.slug)).size).toBe(HIGLOW_SERVICES.length);
-    expect(new Set(HIGLOW_SERVICES.map((s) => s.name)).size).toBe(HIGLOW_SERVICES.length);
-    const categories = new Set(HIGLOW_CATEGORIES.map((c) => c.slug));
-    for (const service of HIGLOW_SERVICES) {
-      expect(categories.has(service.category)).toBe(true);
-      expect(Number.isInteger(service.price) && service.price >= 1).toBe(true);
-    }
-  });
-
-  it('lists every service under its category', () => {
-    const listed = publicHiGlowCatalog().flatMap((c) => c.services);
-    expect(listed).toHaveLength(HIGLOW_SERVICES.length);
-  });
-});
-
 describe('HiGlow booking', () => {
-  it('prices a booking from the menu, not the website', () => {
-    const quote = quoteHiGlowBooking('gold-facial');
+  it('prices a booking from the saved menu, not the website', async () => {
+    const quote = await quoteHiGlowBooking('gold-facial');
     expect(quote).toMatchObject({ serviceName: 'Gold Facial', categoryName: 'Facials & Skin Care', total: 1499 });
-    expect(() => quoteHiGlowBooking('no-such-service')).toThrow();
+    await expect(quoteHiGlowBooking('no-such-service')).rejects.toThrow();
+    expect((await quoteHiGlowBooking('womens-salon-at-home')).atHome).toBe(true);
   });
 
   it('accepts a salon visit without an address', () => {
     expect(createHiGlowBookingSchema.safeParse(validBooking).success).toBe(true);
   });
 
-  it('needs an address, pincode and city for a home visit or a home-only service', () => {
+  it('needs an address, pincode and city for a home visit', () => {
     const home = createHiGlowBookingSchema.safeParse({ ...validBooking, visitType: 'HOME' });
     expect(home.success).toBe(false);
     const fields = home.success ? [] : home.error.issues.map((i) => i.path[0]);
     expect(fields).toEqual(expect.arrayContaining(['address', 'pincode', 'city']));
-
-    expect(createHiGlowBookingSchema.safeParse({ ...validBooking, serviceSlug: 'womens-salon-at-home' }).success).toBe(false);
     expect(createHiGlowBookingSchema.safeParse({
       ...validBooking, visitType: 'HOME', address: 'B-12, Shipra Suncity', pincode: '201014', city: 'Ghaziabad',
     }).success).toBe(true);
   });
 
-  it('rejects unknown services, slots, past dates and extra fields', () => {
-    expect(createHiGlowBookingSchema.safeParse({ ...validBooking, serviceSlug: 'nope' }).success).toBe(false);
+  it('rejects bad slugs, slots, past dates and extra fields', () => {
+    expect(createHiGlowBookingSchema.safeParse({ ...validBooking, serviceSlug: 'Not A Slug' }).success).toBe(false);
     expect(createHiGlowBookingSchema.safeParse({ ...validBooking, timeSlot: '11:00 PM' }).success).toBe(false);
     expect(createHiGlowBookingSchema.safeParse({ ...validBooking, preferredDate: '2020-01-01' }).success).toBe(false);
     expect(createHiGlowBookingSchema.safeParse({ ...validBooking, price: 1 }).success).toBe(false);
   });
 
-  it('makes a salon visit call at the salon address and a home visit at the customer', () => {
-    const quote = quoteHiGlowBooking('gold-facial');
+  it('makes a salon visit call at the salon, a home visit at the customer, grouped by category', async () => {
+    const quote = await quoteHiGlowBooking('gold-facial');
     const payment = { mode: 'AFTER_SERVICE' as const, status: 'TO_COLLECT' as const, subtotal: 1499, discount: 0, amount: 1499 };
     const salon = toHiGlowRegistration(createHiGlowBookingSchema.parse(validBooking), quote, payment);
-    expect(salon).toMatchObject({ address: HIGLOW_SALON.address, pincode: HIGLOW_SALON.pincode, issues: ['At HiGlow salon'] });
+    expect(salon).toMatchObject({ address: HIGLOW_SALON.address, pincode: HIGLOW_SALON.pincode, issues: ['At HiGlow salon'], serviceGroup: 'Facials & Skin Care' });
 
     const home = toHiGlowRegistration(
       createHiGlowBookingSchema.parse({ ...validBooking, visitType: 'HOME', address: 'C-4, Mayur Vihar', pincode: '110091', city: 'Delhi' }),
@@ -72,5 +69,13 @@ describe('HiGlow booking', () => {
       payment
     );
     expect(home).toMatchObject({ address: 'C-4, Mayur Vihar', pincode: '110091', city: 'Delhi', state: 'Delhi', issues: ['At home'] });
+
+    // A home-only service is a home visit even if "salon" was sent.
+    const atHome = await quoteHiGlowBooking('womens-salon-at-home');
+    expect(toHiGlowRegistration(createHiGlowBookingSchema.parse({ ...validBooking, address: 'X', pincode: '201014', city: 'Noida' }), atHome, payment).issues).toEqual(['At home']);
+  });
+
+  it('ships 91 services in the default menu', () => {
+    expect(DEFAULTS.catalog.categories.reduce((n, c) => n + c.services.length, 0)).toBe(91);
   });
 });

@@ -32,6 +32,16 @@ router.post(
   })
 );
 
+// HiGlow website (higlow.in) Quick Book → Enquiry Section → HiGlow Quick Booking.
+router.post(
+  '/public/websites/higlow/quick-bookings',
+  publicBookingRateLimit,
+  validate(publicQuickBookingSchema),
+  handle(async (req, res) => {
+    sendSuccess(res, await service.createQuickBooking(req.body, 'HIGLOW_QUICK_BOOKING'), 'Request received', null, 201);
+  })
+);
+
 router.post(
   '/public/contact-enquiries',
   publicBookingRateLimit,

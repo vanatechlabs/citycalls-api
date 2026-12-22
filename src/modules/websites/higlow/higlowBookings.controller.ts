@@ -1,11 +1,23 @@
 import { NextFunction, Request, Response } from 'express';
 import { sendSuccess } from '../../../lib/apiResponse';
 import * as higlowBookingsService from './higlowBookings.service';
-import { publicHiGlowCatalog } from './higlowCatalog';
-import { HIGLOW_CITIES, HIGLOW_TIME_SLOTS } from './higlowBookings.validation';
+import { getHiGlowCatalog, getHiGlowCities } from './content/higlowContent.service';
+import { HIGLOW_TIME_SLOTS } from './higlowBookings.validation';
 
-export function listHiGlowServicesHandler(_req: Request, res: Response) {
-  sendSuccess(res, { categories: publicHiGlowCatalog(), timeSlots: HIGLOW_TIME_SLOTS, cities: HIGLOW_CITIES }, 'Services fetched successfully');
+// The bookable menu (active categories and services) — used by admin filters.
+export async function listHiGlowServicesHandler(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const categories = (await getHiGlowCatalog())
+      .filter((c) => c.active)
+      .map((c) => ({
+        slug: c.slug,
+        name: c.title,
+        services: c.services.filter((s) => s.active).map(({ slug, name, price, duration, atHome }) => ({ slug, name, price, duration, atHome })),
+      }));
+    sendSuccess(res, { categories, timeSlots: HIGLOW_TIME_SLOTS, cities: await getHiGlowCities() }, 'Services fetched successfully');
+  } catch (error) {
+    next(error);
+  }
 }
 
 export async function createHiGlowBookingHandler(req: Request, res: Response, next: NextFunction) {

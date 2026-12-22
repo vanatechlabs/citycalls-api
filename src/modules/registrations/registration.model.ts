@@ -96,6 +96,8 @@ export interface IRegistration extends Document {
   serviceId?: Types.ObjectId;
   serviceName: string;
   serviceCategory?: string;
+  // Group within a website's own call section (HiGlow: the menu category).
+  serviceGroup?: string;
 
   // Issue details — same fields as BookingModal Step2.
   brand?: string;
@@ -192,6 +194,7 @@ const registrationSchema = new Schema<IRegistration>(
     serviceId: { type: Schema.Types.ObjectId, ref: 'CityCallsNavbarService' },
     serviceName: { type: String, required: true, trim: true, maxlength: 150 },
     serviceCategory: { type: String, trim: true, maxlength: 120 },
+    serviceGroup: { type: String, trim: true, maxlength: 120 },
 
     brand: { type: String, trim: true, maxlength: 80 },
     modelNumber: { type: String, trim: true, maxlength: 80 },

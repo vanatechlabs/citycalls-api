@@ -56,6 +56,8 @@ export const FILE_CATEGORIES = [
   'WEBSITE_ABOUT_PAGE_IMAGE',
   // Parallax banner photo of a website service page.
   'WEBSITE_PAGE_PARALLAX_IMAGE',
+  // Images of the HiGlow website (Admin → Website Section → HiGlow).
+  'WEBSITE_HIGLOW_IMAGE',
   // Background image for a customer mobile app home-screen banner.
   'APP_HOME_BANNER_IMAGE',
   // Background image for a customer mobile app Salon-tab banner.

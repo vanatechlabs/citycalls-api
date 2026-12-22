@@ -221,9 +221,9 @@ async function sendBookingWhatsApp(
 export async function getUnreadRegistrations() {
   const filter = { viewedAt: { $exists: false } };
   const [byCategoryRows, latest] = await Promise.all([
-    RegistrationModel.aggregate<{ _id: { category: string | null; service: string | null; status: RegistrationStatus }; count: number }>([
+    RegistrationModel.aggregate<{ _id: { category: string | null; service: string | null; group: string | null; status: RegistrationStatus }; count: number }>([
       { $match: filter },
-      { $group: { _id: { category: '$serviceCategory', service: '$serviceName', status: '$status' }, count: { $sum: 1 } } },
+      { $group: { _id: { category: '$serviceCategory', service: '$serviceName', group: '$serviceGroup', status: '$status' }, count: { $sum: 1 } } },
     ]),
     RegistrationModel.find(filter)
       .sort({ createdAt: -1 })
@@ -237,16 +237,16 @@ export async function getUnreadRegistrations() {
   // Help Now Call Section: per service.
   const byService: Record<string, number> = {};
   const newByService: Record<string, number> = {};
-  // HiGlow Call Section: per service too.
+  // HiGlow Call Section: per menu category.
   const higlowByService: Record<string, number> = {};
   const higlowNewByService: Record<string, number> = {};
   for (const row of byCategoryRows) {
     const category = row._id.category ?? 'Uncategorised';
     const isNew = row._id.status === 'NEW';
     if (category === HIGLOW_SERVICE_CATEGORY) {
-      const service = row._id.service ?? 'Other';
-      higlowByService[service] = (higlowByService[service] ?? 0) + row.count;
-      if (isNew) higlowNewByService[service] = (higlowNewByService[service] ?? 0) + row.count;
+      const group = row._id.group ?? 'Other';
+      higlowByService[group] = (higlowByService[group] ?? 0) + row.count;
+      if (isNew) higlowNewByService[group] = (higlowNewByService[group] ?? 0) + row.count;
       continue;
     }
     if (category === HELP_NOW_SERVICE_CATEGORY) {
@@ -298,6 +298,7 @@ interface RegistrationFilterParams {
   source?: RegistrationSource;
   serviceCategory?: string;
   serviceName?: string;
+  serviceGroup?: string;
   website?: 'CITY_CALLS' | 'HELP_NOW' | 'HIGLOW';
   serviceId?: string;
   from?: string;
@@ -335,6 +336,7 @@ function buildFilter(params: RegistrationFilterParams) {
   else if (params.website === 'HIGLOW') filter.serviceCategory = HIGLOW_SERVICE_CATEGORY;
   else if (params.website === 'CITY_CALLS') filter.serviceCategory = { $nin: OWN_SECTION_CATEGORIES };
   if (params.serviceName) filter.serviceName = params.serviceName;
+  if (params.serviceGroup) filter.serviceGroup = params.serviceGroup;
   // Cast explicitly — this filter also feeds aggregate(), which doesn't cast.
   if (params.serviceId) filter.serviceId = new Types.ObjectId(params.serviceId);
   if (params.from || params.to) {

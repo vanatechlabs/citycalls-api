@@ -1,0 +1,2147 @@
+{
+  "settings": {
+    "tagline": "beauty & salon …by CityCalls",
+    "phone": "+91 74288 08884",
+    "whatsapp": "917428808884",
+    "email": "hello@citycalls.in",
+    "address": "Raj Nagar, Ghaziabad, Uttar Pradesh 201002",
+    "hours": "Mon – Sun · 10:00 AM – 9:00 PM",
+    "instagram": "https://instagram.com/",
+    "facebook": "https://facebook.com/",
+    "youtube": ""
+  },
+  "seo": {
+    "homeTitle": "HiGlow — Beauty & Salon by CityCalls | Ghaziabad, Noida & Delhi NCR",
+    "homeDescription": "HiGlow — beauty & salon by CityCalls. Hair, skin, nails, makeup, bridal and salon-at-home services in Ghaziabad, Noida & Delhi NCR. Book online in a minute and pay securely.",
+    "servicesTitle": "Services & Pricing",
+    "servicesDescription": "Explore luxury hair, skin, nail, makeup and bridal services at HiGlow with transparent pricing.",
+    "aboutTitle": "About",
+    "aboutDescription": "Inside HiGlow — our story, our team, our award-winning craft.",
+    "galleryTitle": "Gallery",
+    "galleryDescription": "Step inside our visual archive — hair, bridal, makeup, nails, facials and the HiGlow atelier.",
+    "contactTitle": "Contact",
+    "contactDescription": "Book your appointment or visit HiGlow. Reach us on phone, WhatsApp or our booking form.",
+    "shareImage": "/assets/hero-bridal.jpg"
+  },
+  "hero": {
+    "slides": [
+      {
+        "image": "/assets/banner/saloon111.png",
+        "subtitle": "PREMIUM BEAUTY DESTINATION",
+        "title": "The Art of Hair & Styling",
+        "description": "Transform your look with our expert stylists. From precision cuts to seamless color blends, step into confidence.",
+        "active": true
+      },
+      {
+        "image": "/assets/banner/saloon222.png",
+        "subtitle": "REJUVENATING TREATMENTS",
+        "title": "Glow From Within",
+        "description": "Indulge in our luxurious facial therapies designed to refresh, restore, and reveal your natural radiance.",
+        "active": true
+      },
+      {
+        "image": "/assets/banner/saloonban3.jpg",
+        "subtitle": "BRIDAL & MAKEUP STUDIO",
+        "title": "Flawless Perfection",
+        "description": "Your special day deserves the ultimate touch. Experience exquisite bridal makeup and bespoke artistry in a relaxing atmosphere.",
+        "active": true
+      }
+    ],
+    "primaryLabel": "Book Appointment",
+    "secondaryLabel": "Explore Services"
+  },
+  "quickBook": {
+    "visible": true,
+    "eyebrow": "Quick Book",
+    "heading": "Get a call back in minutes",
+    "highlight": "call back",
+    "description": "Tell us what you need — our beauty expert will call you to fix a slot at the salon or at your home.",
+    "buttonLabel": "Request Call Back"
+  },
+  "offers": {
+    "visible": true,
+    "eyebrow": "Offers & Promotions",
+    "heading": "Glow more, pay less",
+    "highlight": "pay less",
+    "description": "Packages and combos that give you more care for less — book in a minute.",
+    "items": [
+      {
+        "badge": "Best value",
+        "title": "Glow & Glam Package",
+        "description": "Facial, waxing, threading and a hair spa in one relaxed visit.",
+        "image": "/assets/image/Facial.jpg",
+        "service": "glow-glam-package",
+        "buttonLabel": "Book now",
+        "active": true
+      },
+      {
+        "badge": "Brides",
+        "title": "Pre-Bridal Package",
+        "description": "Multi-session skin, hair and body prep before the big day.",
+        "image": "/assets/hero-bridal.jpg",
+        "service": "pre-bridal-package",
+        "buttonLabel": "Book now",
+        "active": true
+      },
+      {
+        "badge": "At home",
+        "title": "Women's Salon at Home",
+        "description": "Waxing, threading, clean-up and more by a verified beautician at home.",
+        "image": "/assets/image/mani.jpg",
+        "service": "womens-salon-at-home",
+        "buttonLabel": "Book now",
+        "active": true
+      }
+    ]
+  },
+  "marquee": {
+    "visible": true,
+    "phrases": [
+      {
+        "text": "HIGLOW",
+        "filled": true
+      },
+      {
+        "text": "Luxury Beauty Experience",
+        "filled": false
+      },
+      {
+        "text": "Premium Salon Services",
+        "filled": true
+      },
+      {
+        "text": "Bridal Makeup Experts",
+        "filled": false
+      },
+      {
+        "text": "Hair · Skin · Nails · Makeup",
+        "filled": true
+      }
+    ]
+  },
+  "features": {
+    "visible": true,
+    "eyebrow": "Our Services",
+    "heading": "Crafted Beauty Rituals",
+    "highlight": "Rituals",
+    "description": "From editorial makeup to spa-grade hair restoration — each service is a curated experience, never a transaction.",
+    "cards": [
+      {
+        "category": "hair",
+        "title": "Hair Styling",
+        "blurb": "Cut · Colour · Keratin",
+        "image": "/assets/image/hair-styling.jpg"
+      },
+      {
+        "category": "skin",
+        "title": "Facials",
+        "blurb": "Glow · Hydrate · Renew",
+        "image": "/assets/image/Facial.jpg"
+      },
+      {
+        "category": "makeup",
+        "title": "Makeup & Bridal",
+        "blurb": "Party · HD · Bridal",
+        "image": "/assets/image/makeup.jpg"
+      },
+      {
+        "category": "nails",
+        "title": "Mani & Pedi",
+        "blurb": "Spa · Gel · Nail Art",
+        "image": "/assets/image/mani.jpg"
+      },
+      {
+        "category": "waxing",
+        "title": "Waxing & Threading",
+        "blurb": "Rica · Chocolate · Brows",
+        "image": "/assets/image/Beauty.jpg"
+      },
+      {
+        "category": "at-home",
+        "title": "Salon at Home",
+        "blurb": "HiGlow at your doorstep",
+        "image": "/assets/image/nail.jpg"
+      }
+    ]
+  },
+  "about": {
+    "visible": true,
+    "eyebrow": "About HiGlow",
+    "heading": "Where Beauty Meets Confidence",
+    "lead": "A salon imagined as an atelier — opulent in detail, intimate in service.",
+    "body": "From your first consultation to the final mirror moment, every step is curated. We blend international training, world-class products and warm Indian hospitality into a single, unforgettable experience.",
+    "image": "/assets/banner/hero-hair.jpg",
+    "years": 10,
+    "yearsLabel": "Years of Artistry",
+    "points": [
+      "10+ Years Experience",
+      "Certified Experts",
+      "Luxury Environment",
+      "Premium Products",
+      "Award-Winning Team"
+    ]
+  },
+  "priceList": {
+    "eyebrow": "Our prices",
+    "heading": "HiGlow Salon Service Price List",
+    "highlight": "Salon Service",
+    "subtitle": "Transparent pricing · No hidden charges · Pay online or at your visit"
+  },
+  "packages": {
+    "visible": true,
+    "eyebrow": "Packages & combos",
+    "heading": "More glow, better value",
+    "highlight": "better value",
+    "description": "Bundle your favourite services in one relaxed visit — and save more than booking them one by one.",
+    "cards": [
+      {
+        "service": "glow-glam-package",
+        "perks": [
+          "Facial of your choice",
+          "Arms, legs & underarms wax",
+          "Threading",
+          "Hair spa"
+        ],
+        "featured": false
+      },
+      {
+        "service": "bridal-beauty-package",
+        "perks": [
+          "Bridal makeup & hairstyling",
+          "Saree / lehenga draping",
+          "Manicure & pedicure",
+          "Pre-bridal skin prep"
+        ],
+        "featured": true
+      },
+      {
+        "service": "party-ready-package",
+        "perks": [
+          "Skin clean-up",
+          "Party makeup with lashes",
+          "Event hairstyling",
+          "Touch-up kit tips"
+        ],
+        "featured": false
+      }
+    ],
+    "homeTitle": "HiGlow comes to your doorstep",
+    "homeText": "Trained beauticians at your doorstep with sanitised kits, disposables and everything needed for a salon finish at home.",
+    "homeImage": "/assets/gallery-3.jpg"
+  },
+  "howItWorks": {
+    "visible": true,
+    "eyebrow": "How it works",
+    "heading": "Book your glow in 4 easy steps",
+    "highlight": "4 easy steps",
+    "steps": [
+      {
+        "title": "Choose a service",
+        "text": "Pick from 90+ hair, skin, nail, makeup and bridal services."
+      },
+      {
+        "title": "Pick your slot",
+        "text": "Any day from 10 AM to 9 PM — at our salon or at your home."
+      },
+      {
+        "title": "Pay securely",
+        "text": "UPI, cards or net banking via Razorpay — or pay at your visit."
+      },
+      {
+        "title": "Relax, we confirm",
+        "text": "We call to confirm and send your booking on WhatsApp."
+      }
+    ],
+    "buttonLabel": "Book an appointment"
+  },
+  "whyChooseUs": {
+    "visible": true,
+    "eyebrow": "Why Choose Us",
+    "heading": "HiGlow",
+    "description": "Six promises that define every appointment, every service, every smile.",
+    "items": [
+      {
+        "title": "Certified Stylists",
+        "text": "A senior team trained at India's top academies — bringing precision craft to every look.",
+        "image": "/assets/gallery-1.jpg"
+      },
+      {
+        "title": "Premium Brands",
+        "text": "Olaplex, K18, O3+, Wella, Schwarzkopf — only the finest products touch your hair.",
+        "image": "/assets/gallery-2.jpg"
+      },
+      {
+        "title": "Latest Equipment",
+        "text": "Industry-leading tools, sanitized after every guest without exception.",
+        "image": "/assets/gallery-3.jpg"
+      },
+      {
+        "title": "Personalised Service",
+        "text": "Every visit begins with an honest consultation — your vision drives our art.",
+        "image": "/assets/gallery-4.jpg"
+      },
+      {
+        "title": "Bespoke Packages",
+        "text": "Bridal, pre-bridal, seasonal — curated entirely for your occasion.",
+        "image": "/assets/gallery-5.jpg"
+      }
+    ],
+    "quote": "Beauty is confidence made visible.",
+    "ambienceTitle": "Luxury Ambience",
+    "ambienceText": "Step into our opulent sanctuary — designed to let you exhale, unwind, and emerge transformed."
+  },
+  "stats": {
+    "visible": true,
+    "items": [
+      {
+        "value": 10000,
+        "suffix": "+",
+        "label": "Happy Clients"
+      },
+      {
+        "value": 10,
+        "suffix": "+",
+        "label": "Years Experience"
+      },
+      {
+        "value": 50,
+        "suffix": "+",
+        "label": "Premium Services"
+      },
+      {
+        "value": 15,
+        "suffix": "+",
+        "label": "Beauty Experts"
+      }
+    ]
+  },
+  "testimonials": {
+    "visible": true,
+    "eyebrow": "Voices Of Confidence",
+    "heading": "Loved By Our Clients",
+    "items": [
+      {
+        "name": "Neha Sinha",
+        "role": "Fashion Editor",
+        "quote": "I have been to high-end salons across the world. HiGlow stands proudly among them — same quality, warmer hospitality.",
+        "rating": 5,
+        "featured": false
+      },
+      {
+        "name": "Tara Malhotra",
+        "role": "Working Professional",
+        "quote": "Their hair spa transformed my hair completely. I keep coming back — it's my monthly self-care ritual.",
+        "rating": 5,
+        "featured": false
+      },
+      {
+        "name": "Isha Reddy",
+        "role": "Beauty Influencer",
+        "quote": "The makeup artists understand light, skin and emotion. Booked them for three editorials already.",
+        "rating": 5,
+        "featured": false
+      },
+      {
+        "name": "Priya Verma",
+        "role": "Bride · 2025",
+        "quote": "My bridal look was beyond a dream. The team at HiGlow made me feel like absolute royalty — every detail was perfection.",
+        "rating": 5,
+        "featured": true
+      },
+      {
+        "name": "Anjali Kapoor",
+        "role": "Loyal Client · 3 Years",
+        "quote": "The luxury experience here is unmatched. From the ambience to the products, everything feels world-class.",
+        "rating": 5,
+        "featured": false
+      },
+      {
+        "name": "Meera Nair",
+        "role": "Entrepreneur",
+        "quote": "Every visit feels like an occasion. The staff is attentive, skilled, and genuinely passionate about their craft.",
+        "rating": 5,
+        "featured": false
+      }
+    ]
+  },
+  "faq": {
+    "visible": true,
+    "eyebrow": "Frequently Asked Questions",
+    "heading": "Good To Know",
+    "highlight": "Know",
+    "items": [
+      {
+        "q": "Do I need to book an appointment in advance?",
+        "a": "Yes, we highly recommend booking in advance to ensure your preferred time slot is available. You can book online in a minute, on WhatsApp or by calling us. Walk-ins are welcome based on availability."
+      },
+      {
+        "q": "What brands of products do you use?",
+        "a": "We use only premium, dermatologist-approved products from top brands including VLCC, Lotus, O3+, and Rica. All our waxing services use high-quality products suited to your skin type."
+      },
+      {
+        "q": "How long does a bridal makeup session take?",
+        "a": "A full bridal makeup session typically takes 2.5 to 3.5 hours depending on the look, hair styling, and any additional services. We recommend scheduling a trial session at least 2 weeks before your wedding day."
+      },
+      {
+        "q": "Is there a difference between basic and Rica wax?",
+        "a": "Rica wax is a premium Italian wax that is gentler on sensitive skin, leaves less residue, and lasts longer than regular wax. It's ideal for finer hair and delicate areas, making it worth the upgrade."
+      },
+      {
+        "q": "How long do nail extensions typically last?",
+        "a": "Gel and acrylic nail extensions generally last 3 to 4 weeks with proper care. We recommend avoiding harsh chemicals and wearing gloves when cleaning. Touch-ups are available to keep them looking fresh."
+      },
+      {
+        "q": "Do you offer packages or combo deals?",
+        "a": "Yes! We offer combo packages for brides, parties and everyday care — see Packages & Combos on our services page, or message us on WhatsApp for a package tailored to you."
+      },
+      {
+        "q": "Is it safe to get a facial during pregnancy?",
+        "a": "Many of our facials are safe during pregnancy, but we recommend informing our therapist before your session. We will suggest the most suitable treatment and avoid any ingredients not recommended for expectant mothers."
+      }
+    ]
+  },
+  "cta": {
+    "visible": true,
+    "eyebrow": "We care about your hair and your well-being",
+    "heading": "BEAUTIFUL HAIR, HEALTHY YOU",
+    "buttonLabel": "Find Out More",
+    "buttonLink": "/about",
+    "image": "/assets/parabg.jpg"
+  },
+  "gallery": {
+    "eyebrow": "Gallery",
+    "heading": "Moments In Gold",
+    "items": [
+      {
+        "image": "/assets/gallery-1.jpg",
+        "category": "hair",
+        "title": "Sculpted Updo"
+      },
+      {
+        "image": "/assets/gallery-2.jpg",
+        "category": "bridal",
+        "title": "Bridal Mehndi Hands"
+      },
+      {
+        "image": "/assets/gallery-3.jpg",
+        "category": "makeup",
+        "title": "Editorial Glow"
+      },
+      {
+        "image": "/assets/gallery-4.jpg",
+        "category": "nails",
+        "title": "Crimson Almond"
+      },
+      {
+        "image": "/assets/gallery-5.jpg",
+        "category": "facial",
+        "title": "24K Gold Mask"
+      },
+      {
+        "image": "/assets/gallery-6.jpg",
+        "category": "salon",
+        "title": "The Atelier"
+      },
+      {
+        "image": "/assets/gallery-7.jpg",
+        "category": "hair",
+        "title": "Cinnamon Balayage"
+      },
+      {
+        "image": "/assets/gallery-8.jpg",
+        "category": "bridal",
+        "title": "Royal Bridal Portrait"
+      },
+      {
+        "image": "/assets/gallery-3.jpg",
+        "category": "makeup",
+        "title": "Smoky Couture"
+      },
+      {
+        "image": "/assets/gallery-4.jpg",
+        "category": "nails",
+        "title": "Classic Red"
+      },
+      {
+        "image": "/assets/gallery-5.jpg",
+        "category": "facial",
+        "title": "Glow Ritual"
+      },
+      {
+        "image": "/assets/gallery-1.jpg",
+        "category": "hair",
+        "title": "Polished Twist"
+      }
+    ]
+  },
+  "aboutPage": {
+    "values": [
+      {
+        "title": "Excellence",
+        "text": "Nothing leaves our chairs unless it meets a senior stylist's standard."
+      },
+      {
+        "title": "Hospitality",
+        "text": "Warmth is part of every appointment — guests are never just clients."
+      },
+      {
+        "title": "Detail",
+        "text": "From product to ambience, every detail is curated with purpose."
+      },
+      {
+        "title": "Mastery",
+        "text": "Decades of combined training across hair, skin, makeup and nails."
+      }
+    ],
+    "timeline": [
+      {
+        "year": "2014",
+        "title": "The Beginning",
+        "text": "HiGlow is founded with a single chair and a single vision.",
+        "image": "/assets/gallery-2.jpg"
+      },
+      {
+        "year": "2017",
+        "title": "Award-Winning Bridal Studio",
+        "text": "Recognised as one of the city's top bridal studios.",
+        "image": "/assets/gallery-3.jpg"
+      },
+      {
+        "year": "2020",
+        "title": "New Flagship Atelier",
+        "text": "Our flagship salon opens — designed by interior maestros.",
+        "image": "/assets/gallery-4.jpg"
+      },
+      {
+        "year": "2023",
+        "title": "10,000+ Happy Clients",
+        "text": "A loyal community of women who trust us with their most precious moments.",
+        "image": "/assets/gallery-5.jpg"
+      },
+      {
+        "year": "2025",
+        "title": "Couture Beauty",
+        "text": "Launching our luxury bridal couture and editorial division.",
+        "image": "/assets/gallery-6.jpg"
+      }
+    ],
+    "team": [
+      {
+        "name": "Aanya Sharma",
+        "role": "Creative Director · Hair",
+        "experience": "12+ yrs",
+        "image": "/assets/team-1.jpg"
+      },
+      {
+        "name": "Riya Mehra",
+        "role": "Senior Makeup Artist",
+        "experience": "10+ yrs",
+        "image": "/assets/team-2.jpg"
+      },
+      {
+        "name": "Sana Kapoor",
+        "role": "Lead Nail Technician",
+        "experience": "8+ yrs",
+        "image": "/assets/team-3.jpg"
+      },
+      {
+        "name": "Meher Singh",
+        "role": "Skin & Spa Therapist",
+        "experience": "9+ yrs",
+        "image": "/assets/team-4.jpg"
+      }
+    ]
+  },
+  "catalog": {
+    "categories": [
+      {
+        "slug": "hair",
+        "title": "Hair Care & Styling",
+        "tagline": "Cut · Colour · Treatment",
+        "description": "Precision cuts, luminous colour and smoothing therapies by senior stylists — finished with a blow-dry you'll love.",
+        "image": "/assets/image/hair-styling.jpg",
+        "benefits": [
+          "Senior stylists",
+          "Ammonia-free colour options",
+          "Bond-repair add-ons",
+          "Personalised consultation"
+        ],
+        "includes": [
+          "Hair & scalp consultation",
+          "Professional products for your hair type",
+          "Wash, condition & styled finish",
+          "Aftercare tips to make it last"
+        ],
+        "services": [
+          {
+            "slug": "haircut-styling",
+            "name": "Haircut & Styling",
+            "price": 499,
+            "duration": 45,
+            "description": "A cut tailored to your face shape and lifestyle, finished with a blow-dry.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hair-wash-blow-dry",
+            "name": "Hair Wash & Blow Dry",
+            "price": 399,
+            "duration": 30,
+            "description": "A refreshing wash, conditioning and a smooth, bouncy blow-dry.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hair-styling",
+            "name": "Hair Styling",
+            "price": 599,
+            "duration": 40,
+            "description": "Curls, waves, straight or sleek — styled for your day or night out.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hairstyling-for-events",
+            "name": "Hairstyling for Events",
+            "price": 1499,
+            "duration": 60,
+            "description": "Buns, braids and updos that hold beautifully through any function.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "head-massage",
+            "name": "Head Massage",
+            "price": 399,
+            "duration": 30,
+            "description": "A calming oil head massage that relieves stress and nourishes the scalp.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hair-coloring",
+            "name": "Hair Coloring",
+            "price": 1499,
+            "duration": 90,
+            "description": "Highlights, streaks or a fresh shade with care-rich colour.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "global-hair-color",
+            "name": "Global Hair Color",
+            "price": 2999,
+            "duration": 120,
+            "description": "Even, all-over colour from root to tip with a glossy finish.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "root-touch-up",
+            "name": "Root Touch-Up",
+            "price": 999,
+            "duration": 60,
+            "description": "Cover regrowth and greys at the roots to match your colour.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hair-straightening",
+            "name": "Hair Straightening",
+            "price": 3999,
+            "duration": 180,
+            "description": "Long-lasting straight, sleek hair that's easy to manage.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hair-smoothening",
+            "name": "Hair Smoothening",
+            "price": 3499,
+            "duration": 180,
+            "description": "Tames frizz for softer, smoother, natural-looking hair.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "keratin-treatment",
+            "name": "Keratin Treatment",
+            "price": 4499,
+            "duration": 180,
+            "description": "Keratin infusion for frizz-free, shiny and stronger hair.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hair-rebonding",
+            "name": "Hair Rebonding",
+            "price": 4999,
+            "duration": 210,
+            "description": "Permanently restructures hair for poker-straight results.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hair-treatment",
+            "name": "Hair Treatment",
+            "price": 1499,
+            "duration": 60,
+            "description": "A targeted repair treatment for dry, damaged or chemically treated hair.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "anti-dandruff-treatment",
+            "name": "Anti-Dandruff Treatment",
+            "price": 999,
+            "duration": 45,
+            "description": "Scalp treatment that clears flakes and soothes itchiness.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hair-fall-treatment",
+            "name": "Hair Fall Treatment",
+            "price": 1199,
+            "duration": 45,
+            "description": "Strengthening scalp therapy to reduce hair fall and boost growth.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hair-botox-treatment",
+            "name": "Hair Botox Treatment",
+            "price": 4999,
+            "duration": 150,
+            "description": "Deep conditioning that fills damaged strands for fuller, glossy hair.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "premium-hair-botox-treatment",
+            "name": "Premium Hair Botox Treatment",
+            "price": 6999,
+            "duration": 180,
+            "description": "Our richest botox therapy for maximum repair, smoothness and shine.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          }
+        ],
+        "active": true
+      },
+      {
+        "slug": "hair-spa",
+        "title": "Hair Spa",
+        "tagline": "Nourish · Repair · Shine",
+        "description": "Deep-nourishing hair spa rituals with a relaxing head massage, steam and mask for soft, glossy hair.",
+        "image": "/assets/service-hair.jpg",
+        "benefits": [
+          "Relaxing head massage",
+          "Steam & deep mask",
+          "Frizz control",
+          "Visible shine"
+        ],
+        "includes": [
+          "Scalp check",
+          "Massage with nourishing oils",
+          "Steam & treatment mask",
+          "Wash & blow-dry"
+        ],
+        "services": [
+          {
+            "slug": "hair-spa",
+            "name": "Hair Spa",
+            "price": 999,
+            "duration": 60,
+            "description": "Classic hair spa with massage, steam and a nourishing mask.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "basic-hair-spa",
+            "name": "Basic Hair Spa",
+            "price": 799,
+            "duration": 45,
+            "description": "A quick nourishing spa to revive dull, tired hair.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "premium-hair-spa",
+            "name": "Premium Hair Spa",
+            "price": 1499,
+            "duration": 75,
+            "description": "Premium spa products for intense hydration and silky softness.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "deep-conditioning-hair-spa",
+            "name": "Deep Conditioning Hair Spa",
+            "price": 1799,
+            "duration": 75,
+            "description": "Intensive conditioning for very dry, frizzy or coloured hair.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          }
+        ],
+        "active": true
+      },
+      {
+        "slug": "skin",
+        "title": "Facials & Skin Care",
+        "tagline": "Glow · Hydrate · Renew",
+        "description": "Facials, clean-ups and skin treatments matched to your skin type — for a clear, bright, healthy glow.",
+        "image": "/assets/image/Facial.jpg",
+        "benefits": [
+          "Skin-type analysis",
+          "Premium facial kits",
+          "Hygienic single-use tools",
+          "Instant glow"
+        ],
+        "includes": [
+          "Skin analysis",
+          "Cleanse, exfoliate & steam",
+          "Massage & mask",
+          "SPF & home-care advice"
+        ],
+        "services": [
+          {
+            "slug": "facial",
+            "name": "Facial",
+            "price": 999,
+            "duration": 60,
+            "description": "A classic facial that cleanses, nourishes and brightens your skin.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "cleanup",
+            "name": "Cleanup",
+            "price": 599,
+            "duration": 40,
+            "description": "Quick deep-cleanse to unclog pores and refresh tired skin.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "skin-cleanup",
+            "name": "Skin Cleanup",
+            "price": 699,
+            "duration": 45,
+            "description": "Exfoliation, blackhead removal and a calming mask.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "fruit-facial",
+            "name": "Fruit Facial",
+            "price": 899,
+            "duration": 60,
+            "description": "Vitamin-rich fruit extracts for a fresh, natural glow.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "pearl-facial",
+            "name": "Pearl Facial",
+            "price": 1199,
+            "duration": 60,
+            "description": "Pearl-powder facial for even tone and a luminous finish.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "gold-facial",
+            "name": "Gold Facial",
+            "price": 1499,
+            "duration": 70,
+            "description": "24K gold-infused facial for radiant, festive-ready skin.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "diamond-facial",
+            "name": "Diamond Facial",
+            "price": 1799,
+            "duration": 75,
+            "description": "Micro-exfoliating diamond facial for brighter, smoother skin.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hydrating-facial",
+            "name": "Hydrating Facial",
+            "price": 1499,
+            "duration": 60,
+            "description": "Deep hydration for plump, dewy, comfortable skin.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "acne-facial",
+            "name": "Acne Facial",
+            "price": 1399,
+            "duration": 60,
+            "description": "Purifying facial that calms breakouts and controls oil.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "anti-ageing-facial",
+            "name": "Anti-Ageing Facial",
+            "price": 1999,
+            "duration": 75,
+            "description": "Firming facial that softens fine lines and lifts the skin.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "bridal-facial",
+            "name": "Bridal Facial",
+            "price": 2499,
+            "duration": 90,
+            "description": "A luxurious multi-step facial for a bridal-day glow.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "back-facial",
+            "name": "Back Facial",
+            "price": 1199,
+            "duration": 45,
+            "description": "Deep-cleansing back treatment for clear, smooth skin.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "skin-polishing",
+            "name": "Skin Polishing",
+            "price": 1999,
+            "duration": 60,
+            "description": "Polishing treatment that evens tone and adds instant radiance.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "de-tan-treatment",
+            "name": "De-Tan Treatment",
+            "price": 699,
+            "duration": 40,
+            "description": "Removes sun tan and dullness for brighter, even skin.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "bleach",
+            "name": "Bleach",
+            "price": 399,
+            "duration": 25,
+            "description": "Gentle bleach to lighten facial hair and brighten skin.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "face-bleach",
+            "name": "Face Bleach",
+            "price": 299,
+            "duration": 20,
+            "description": "Quick face bleach for an instantly even look.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "bridal-skin-care",
+            "name": "Bridal Skin Care",
+            "price": 3999,
+            "duration": 120,
+            "description": "A complete skin-prep session for brides-to-be.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          }
+        ],
+        "active": true
+      },
+      {
+        "slug": "makeup",
+        "title": "Makeup & Bridal",
+        "tagline": "Party · Engagement · Bridal",
+        "description": "Camera-ready looks for every occasion — from party glam to HD, airbrush and bridal makeup by expert artists.",
+        "image": "/assets/image/makeup.jpg",
+        "benefits": [
+          "Expert makeup artists",
+          "Premium international brands",
+          "Long-wear, sweat-proof finish",
+          "Trial on request"
+        ],
+        "includes": [
+          "Look consultation",
+          "Skin prep & primer",
+          "Full makeup with lashes",
+          "Touch-up tips"
+        ],
+        "services": [
+          {
+            "slug": "makeup",
+            "name": "Makeup",
+            "price": 1999,
+            "duration": 60,
+            "description": "Soft, natural makeup for day events, meetings or photos.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "party-makeup",
+            "name": "Party Makeup",
+            "price": 2499,
+            "duration": 75,
+            "description": "Glam party makeup with lashes that lasts all night.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "engagement-makeup",
+            "name": "Engagement Makeup",
+            "price": 5999,
+            "duration": 120,
+            "description": "Elegant engagement look with hairstyling-ready finish.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "reception-makeup",
+            "name": "Reception Makeup",
+            "price": 7999,
+            "duration": 120,
+            "description": "Statement reception look made for lights and cameras.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hd-makeup",
+            "name": "HD Makeup",
+            "price": 8999,
+            "duration": 120,
+            "description": "High-definition makeup that looks flawless on camera.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "airbrush-makeup",
+            "name": "Airbrush Makeup",
+            "price": 11999,
+            "duration": 150,
+            "description": "Feather-light airbrush finish that's sweat- and smudge-proof.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "bridal-makeup",
+            "name": "Bridal Makeup",
+            "price": 14999,
+            "duration": 180,
+            "description": "Your dream bridal look — skin prep, makeup, lashes & draping.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "saree-draping",
+            "name": "Saree Draping",
+            "price": 499,
+            "duration": 20,
+            "description": "Neat, secure saree or dupatta draping in your favourite style.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          }
+        ],
+        "active": true
+      },
+      {
+        "slug": "waxing",
+        "title": "Waxing",
+        "tagline": "Smooth · Gentle · Quick",
+        "description": "Gentle, hygienic waxing with regular, Rica and chocolate wax options for smooth skin that lasts.",
+        "image": "/assets/image/Beauty.jpg",
+        "benefits": [
+          "Single-use spatulas",
+          "Low-pain wax options",
+          "Soothing after-care",
+          "Quick appointments"
+        ],
+        "includes": [
+          "Skin prep",
+          "Wax of your choice",
+          "Soothing post-wax lotion",
+          "Ingrown-hair care tips"
+        ],
+        "services": [
+          {
+            "slug": "waxing",
+            "name": "Waxing",
+            "price": 599,
+            "duration": 45,
+            "description": "Arms, half legs and underarms waxing in one quick visit.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "face-waxing",
+            "name": "Face Waxing",
+            "price": 299,
+            "duration": 20,
+            "description": "Gentle face wax for smooth, glowing skin.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "underarm-waxing",
+            "name": "Underarm Waxing",
+            "price": 149,
+            "duration": 10,
+            "description": "Quick, hygienic underarm wax.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "half-arms-waxing",
+            "name": "Half Arms Waxing",
+            "price": 249,
+            "duration": 15,
+            "description": "Smooth forearms with a gentle wax.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "full-arms-waxing",
+            "name": "Full Arms Waxing",
+            "price": 399,
+            "duration": 20,
+            "description": "Full arms wax for silky smooth skin.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "half-legs-waxing",
+            "name": "Half Legs Waxing",
+            "price": 349,
+            "duration": 20,
+            "description": "Below-knee wax for smooth legs.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "full-legs-waxing",
+            "name": "Full Legs Waxing",
+            "price": 599,
+            "duration": 30,
+            "description": "Full legs wax with soothing after-care.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "full-body-waxing",
+            "name": "Full Body Waxing",
+            "price": 1999,
+            "duration": 90,
+            "description": "Complete body waxing in one relaxed session.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "rica-waxing",
+            "name": "Rica Waxing",
+            "price": 999,
+            "duration": 45,
+            "description": "Italian Rica wax — less pain, ideal for sensitive skin.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "chocolate-waxing",
+            "name": "Chocolate Waxing",
+            "price": 899,
+            "duration": 45,
+            "description": "Nourishing chocolate wax that's gentle on skin.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          }
+        ],
+        "active": true
+      },
+      {
+        "slug": "threading",
+        "title": "Threading, Brows & Lashes",
+        "tagline": "Shape · Define · Lift",
+        "description": "Neat threading, perfectly shaped brows and lash lifts & extensions that frame your face.",
+        "image": "/assets/service-beauty.jpg",
+        "benefits": [
+          "Precise shaping",
+          "Hygienic thread every time",
+          "Face-shape mapping",
+          "Natural results"
+        ],
+        "includes": [
+          "Shape consultation",
+          "Threading / styling",
+          "Soothing finish",
+          "Aftercare advice"
+        ],
+        "services": [
+          {
+            "slug": "threading",
+            "name": "Threading",
+            "price": 99,
+            "duration": 15,
+            "description": "Eyebrows and upper lip threading together.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "eyebrow-threading",
+            "name": "Eyebrow Threading",
+            "price": 49,
+            "duration": 10,
+            "description": "Clean, defined brows shaped to your face.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "upper-lip-threading",
+            "name": "Upper Lip Threading",
+            "price": 39,
+            "duration": 5,
+            "description": "Quick, precise upper lip threading.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "chin-threading",
+            "name": "Chin Threading",
+            "price": 39,
+            "duration": 5,
+            "description": "Neat chin threading in minutes.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "full-face-threading",
+            "name": "Full Face Threading",
+            "price": 249,
+            "duration": 25,
+            "description": "Full face threading for a smooth, clean look.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "eyebrow-shaping",
+            "name": "Eyebrow Shaping",
+            "price": 149,
+            "duration": 15,
+            "description": "Brow mapping and shaping for your best arch.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "eyelash-lift",
+            "name": "Eyelash Lift",
+            "price": 1999,
+            "duration": 60,
+            "description": "Lifts and curls your natural lashes for weeks.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "eyelash-extensions",
+            "name": "Eyelash Extensions",
+            "price": 2999,
+            "duration": 90,
+            "description": "Fuller, longer lashes with natural-looking extensions.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          }
+        ],
+        "active": true
+      },
+      {
+        "slug": "nails",
+        "title": "Manicure, Pedicure & Nails",
+        "tagline": "Gel · Extensions · Art",
+        "description": "Relaxing manicures and pedicures, long-lasting gel, extensions and nail art in the latest trends.",
+        "image": "/assets/image/nail.jpg",
+        "benefits": [
+          "Sterilised tools",
+          "Long-lasting gel",
+          "Trend-led nail art",
+          "Relaxing massage"
+        ],
+        "includes": [
+          "Soak & cuticle care",
+          "Shaping & buffing",
+          "Scrub & massage",
+          "Polish or finish of your choice"
+        ],
+        "services": [
+          {
+            "slug": "manicure",
+            "name": "Manicure",
+            "price": 499,
+            "duration": 40,
+            "description": "Classic manicure with cuticle care, massage and polish.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "pedicure",
+            "name": "Pedicure",
+            "price": 599,
+            "duration": 45,
+            "description": "Classic pedicure with soak, scrub, massage and polish.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "manicure-pedicure",
+            "name": "Manicure & Pedicure",
+            "price": 999,
+            "duration": 80,
+            "description": "Hands and feet pampered together — better value.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "spa-manicure",
+            "name": "Spa Manicure",
+            "price": 799,
+            "duration": 50,
+            "description": "Spa manicure with mask and extended massage.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "spa-pedicure",
+            "name": "Spa Pedicure",
+            "price": 999,
+            "duration": 60,
+            "description": "Spa pedicure with salts, mask and relaxing massage.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "gel-manicure",
+            "name": "Gel Manicure",
+            "price": 999,
+            "duration": 60,
+            "description": "Chip-free gel polish that stays glossy for weeks.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "nail-extension",
+            "name": "Nail Extension",
+            "price": 1499,
+            "duration": 90,
+            "description": "Gel or acrylic extensions in your preferred length and shape.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "nail-art",
+            "name": "Nail Art",
+            "price": 499,
+            "duration": 30,
+            "description": "French, ombre, chrome and custom nail art designs.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "nail-removal",
+            "name": "Nail Removal",
+            "price": 299,
+            "duration": 20,
+            "description": "Safe removal of gel or extensions without damage.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          }
+        ],
+        "active": true
+      },
+      {
+        "slug": "body",
+        "title": "Body Care",
+        "tagline": "Polish · Scrub · Spa",
+        "description": "Full-body polishing, scrubs, spa and bleach treatments for soft, even-toned, radiant skin.",
+        "image": "/assets/service-facial.jpg",
+        "benefits": [
+          "Full-body glow",
+          "Premium body products",
+          "Private, hygienic rooms",
+          "Relaxing therapy"
+        ],
+        "includes": [
+          "Skin prep",
+          "Exfoliation / treatment",
+          "Massage & wrap",
+          "Moisturising finish"
+        ],
+        "services": [
+          {
+            "slug": "body-polishing",
+            "name": "Body Polishing",
+            "price": 2999,
+            "duration": 90,
+            "description": "Full-body polishing for soft, radiant, even skin.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "body-scrub",
+            "name": "Body Scrub",
+            "price": 1499,
+            "duration": 60,
+            "description": "Exfoliating scrub that removes dead skin and smooths.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "body-spa",
+            "name": "Body Spa",
+            "price": 2499,
+            "duration": 90,
+            "description": "Relaxing full-body spa with massage and wrap.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "body-bleach",
+            "name": "Body Bleach",
+            "price": 1499,
+            "duration": 60,
+            "description": "Full-body bleach for an even, brighter tone.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          }
+        ],
+        "active": true
+      },
+      {
+        "slug": "packages",
+        "title": "Packages & Combos",
+        "tagline": "More care · Better value",
+        "description": "Bundled beauty, bridal and monthly packages that give you more services for less.",
+        "image": "/assets/hero-bridal.jpg",
+        "benefits": [
+          "Save more than single services",
+          "One relaxed visit",
+          "Bridal planning",
+          "Monthly membership"
+        ],
+        "includes": [
+          "Personal consultation",
+          "All services in the package",
+          "Premium products",
+          "Priority slot booking"
+        ],
+        "services": [
+          {
+            "slug": "basic-beauty-package",
+            "name": "Basic Beauty Package",
+            "price": 1299,
+            "duration": 120,
+            "description": "Threading, waxing, clean-up and manicure essentials.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "glow-glam-package",
+            "name": "Glow & Glam Package",
+            "price": 2499,
+            "duration": 150,
+            "description": "Facial, waxing, threading and a hair spa for a full glow-up.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "party-ready-package",
+            "name": "Party Ready Package",
+            "price": 3499,
+            "duration": 180,
+            "description": "Clean-up, party makeup and hairstyling before your big night.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "hair-beauty-combo",
+            "name": "Hair & Beauty Combo",
+            "price": 1999,
+            "duration": 150,
+            "description": "Haircut, hair spa, threading and clean-up together.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "skin-care-combo",
+            "name": "Skin Care Combo",
+            "price": 1799,
+            "duration": 120,
+            "description": "Facial, de-tan and bleach for bright, even skin.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "nail-care-combo",
+            "name": "Nail Care Combo",
+            "price": 1299,
+            "duration": 100,
+            "description": "Manicure, pedicure and nail art in one visit.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "full-body-care-package",
+            "name": "Full Body Care Package",
+            "price": 4999,
+            "duration": 240,
+            "description": "Body polishing, full body wax and a relaxing spa.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "complete-salon-package",
+            "name": "Complete Salon Package",
+            "price": 5999,
+            "duration": 300,
+            "description": "Hair, skin, nails and waxing — the full HiGlow experience.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "pre-bridal-package",
+            "name": "Pre-Bridal Package",
+            "price": 9999,
+            "duration": 360,
+            "description": "Multi-session skin, hair and body prep before the wedding.",
+            "popular": true,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "bridal-beauty-package",
+            "name": "Bridal Beauty Package",
+            "price": 19999,
+            "duration": 420,
+            "description": "Bridal makeup, hairstyling, draping, nails and skin prep.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          },
+          {
+            "slug": "monthly-beauty-membership",
+            "name": "Monthly Beauty Membership",
+            "price": 2999,
+            "duration": 120,
+            "description": "Monthly essentials with member pricing and priority slots.",
+            "popular": false,
+            "atHome": false,
+            "active": true
+          }
+        ],
+        "active": true
+      },
+      {
+        "slug": "at-home",
+        "title": "Salon at Home",
+        "tagline": "HiGlow comes to you",
+        "description": "Trained beauticians at your doorstep with sanitised kits, disposables and everything needed for a salon finish at home.",
+        "image": "/assets/gallery-3.jpg",
+        "benefits": [
+          "Verified beauticians",
+          "Sanitised kits & disposables",
+          "On-time arrival",
+          "Clean-up after service"
+        ],
+        "includes": [
+          "Beautician visit to your home",
+          "All products & disposables",
+          "Services as per package",
+          "Mess-free clean-up"
+        ],
+        "services": [
+          {
+            "slug": "womens-salon-at-home",
+            "name": "Women's Salon at Home",
+            "price": 999,
+            "duration": 90,
+            "description": "Waxing, threading, clean-up and more by a beautician at home.",
+            "popular": true,
+            "atHome": true,
+            "active": true
+          },
+          {
+            "slug": "premium-salon-at-home",
+            "name": "Premium Salon at Home",
+            "price": 1999,
+            "duration": 120,
+            "description": "Premium products and senior beauticians at your doorstep.",
+            "popular": false,
+            "atHome": true,
+            "active": true
+          },
+          {
+            "slug": "luxury-beauty-at-home",
+            "name": "Luxury Beauty at Home",
+            "price": 3499,
+            "duration": 150,
+            "description": "Our most indulgent at-home facial, spa and grooming experience.",
+            "popular": false,
+            "atHome": true,
+            "active": true
+          }
+        ],
+        "active": true
+      }
+    ]
+  },
+  "locations": {
+    "eyebrow": "Areas we serve",
+    "heading": "HiGlow across Delhi NCR",
+    "highlight": "Delhi NCR",
+    "description": "Our salon is in Raj Nagar, Ghaziabad — and our beauticians bring the salon home across Ghaziabad, Noida, Delhi and Greater Noida.",
+    "cities": [
+      {
+        "slug": "ghaziabad",
+        "name": "Ghaziabad",
+        "salon": true,
+        "intro1": "Looking for a beauty salon in Ghaziabad you can trust? HiGlow — beauty & salon by CityCalls — runs its studio in Raj Nagar and sends trained beauticians to homes across Ghaziabad, from Indirapuram and Vaishali to Raj Nagar Extension and Crossings Republik.",
+        "intro2": "Book a haircut, facial, waxing, threading, manicure or a full bridal look online in a minute. Pick a slot between 10 AM and 9 PM, visit our salon or get salon at home, and pay online with UPI or card — or simply pay after the service.",
+        "highlights": [
+          "Salon in Raj Nagar + salon at home",
+          "Same-day slots across Ghaziabad",
+          "Bridal & party makeup experts",
+          "Sanitised, single-use kits"
+        ],
+        "image": "/assets/about-interior.jpg",
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "slug": "noida",
+        "name": "Noida",
+        "salon": false,
+        "intro1": "HiGlow brings a full beauty salon to your home in Noida. Our trained, verified beauticians carry sanitised kits and premium products to sectors across the city — from Sector 18 and Sector 62 to the societies along the Noida Expressway.",
+        "intro2": "Choose from 90+ services — hair spa, keratin, facials, Rica waxing, gel nails, party and bridal makeup — pick a slot from 10 AM to 9 PM, and pay online or after the service. Prefer a salon visit? Our Raj Nagar, Ghaziabad studio is a short drive away.",
+        "highlights": [
+          "Salon at home in every sector",
+          "Verified, trained beauticians",
+          "Evening slots till 9 PM",
+          "Pay online or after service"
+        ],
+        "image": "/assets/hero-hair.jpg",
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "slug": "delhi",
+        "name": "Delhi",
+        "salon": false,
+        "intro1": "HiGlow's salon-at-home beauticians cover East Delhi — Mayur Vihar, Laxmi Nagar, Preet Vihar, Patparganj and the colonies around them — bringing a premium beauty salon to your doorstep.",
+        "intro2": "Book haircuts, hair colour, keratin, facials, waxing, nail art and HD or airbrush bridal makeup online. Choose your slot, pay securely online or after the service, and relax — we'll call to confirm.",
+        "highlights": [
+          "Salon at home across East Delhi",
+          "HD & airbrush bridal makeup",
+          "Premium, branded products",
+          "On-time, hygienic visits"
+        ],
+        "image": "/assets/hero-bridal.jpg",
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "slug": "greater-noida",
+        "name": "Greater Noida",
+        "salon": false,
+        "intro1": "Salon at home in Greater Noida, done right. HiGlow beauticians visit Greater Noida West, Gaur City, Pari Chowk and the Alpha sectors with sanitised kits and premium products.",
+        "intro2": "From threading and Rica waxing to hair spa, nail extensions and pre-bridal packages — book online, choose a slot between 10 AM and 9 PM, and pay online or after the service.",
+        "highlights": [
+          "Greater Noida West & Gaur City",
+          "Pre-bridal & bridal packages",
+          "Sanitised kits, single-use disposables",
+          "Transparent prices"
+        ],
+        "image": "/assets/gallery-5.jpg",
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      }
+    ]
+  },
+  "subLocations": {
+    "areas": [
+      {
+        "city": "ghaziabad",
+        "slug": "raj-nagar",
+        "name": "Raj Nagar",
+        "blurb": "Our HiGlow salon is right here in Raj Nagar — walk in for a quick threading or settle in for a hair spa, or have our beautician come home.",
+        "landmarks": [
+          "RDC (Raj Nagar District Centre)"
+        ],
+        "nearSalon": true,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "raj-nagar-extension",
+        "name": "Raj Nagar Extension",
+        "blurb": "Raj Nagar Extension's high-rise societies are a short ride from our Raj Nagar salon, and our at-home beauticians visit every day.",
+        "landmarks": [
+          "Meerut Road"
+        ],
+        "nearSalon": true,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "indirapuram",
+        "name": "Indirapuram",
+        "blurb": "From Niti Khand to Ahinsa Khand, Indirapuram is one of our busiest areas for salon-at-home facials, waxing and party makeup.",
+        "landmarks": [
+          "Niti Khand",
+          "Shakti Khand",
+          "Ahinsa Khand",
+          "Shipra Mall"
+        ],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "vaishali",
+        "name": "Vaishali",
+        "blurb": "Busy Vaishali mornings? Book a beautician at home before work, or an evening slot after the Metro ride back.",
+        "landmarks": [
+          "Vaishali Metro Station"
+        ],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "vasundhara",
+        "name": "Vasundhara",
+        "blurb": "Vasundhara families book HiGlow for everything from kids' haircuts to pre-bridal packages — at home, on your schedule.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "kaushambi",
+        "name": "Kaushambi",
+        "blurb": "Right by the Delhi border, Kaushambi gets quick, on-time visits from our Ghaziabad and East Delhi beauticians.",
+        "landmarks": [
+          "Kaushambi Metro Station"
+        ],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "crossings-republik",
+        "name": "Crossings Republik",
+        "blurb": "Crossings Republik's townships get the full HiGlow menu at home — hair spa, gel manicure, body polishing and more.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "kavi-nagar",
+        "name": "Kavi Nagar",
+        "blurb": "Minutes from our Raj Nagar salon, Kavi Nagar is perfect for a salon visit — or let us bring the salon to you.",
+        "landmarks": [],
+        "nearSalon": true,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "govindpuram",
+        "name": "Govindpuram",
+        "blurb": "Govindpuram residents book waxing, threading, facials and bridal makeup online and pay after the service.",
+        "landmarks": [],
+        "nearSalon": true,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "shastri-nagar",
+        "name": "Shastri Nagar",
+        "blurb": "Shastri Nagar is next door to our Raj Nagar studio — pop in for a quick clean-up or a keratin treatment.",
+        "landmarks": [],
+        "nearSalon": true,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "nehru-nagar",
+        "name": "Nehru Nagar",
+        "blurb": "Nehru Nagar gets same-day salon-at-home slots for facials, mani-pedi and threading.",
+        "landmarks": [],
+        "nearSalon": true,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "sahibabad",
+        "name": "Sahibabad",
+        "blurb": "From Shalimar Garden to Rajendra Nagar, Sahibabad homes get trained HiGlow beauticians with sanitised kits.",
+        "landmarks": [
+          "Shalimar Garden",
+          "Rajendra Nagar"
+        ],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "ghaziabad",
+        "slug": "siddharth-vihar",
+        "name": "Siddharth Vihar",
+        "blurb": "Siddharth Vihar's new societies book our salon-at-home packages and the monthly beauty membership.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "noida",
+        "slug": "sector-18",
+        "name": "Sector 18",
+        "blurb": "Skip the Sector 18 market rush — book a facial, waxing or party makeup at home before your evening out.",
+        "landmarks": [
+          "Atta Market"
+        ],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "noida",
+        "slug": "sector-15",
+        "name": "Sector 15",
+        "blurb": "Sector 15 homes get quick, hygienic salon-at-home services with flexible evening slots.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "noida",
+        "slug": "sector-50",
+        "name": "Sector 50",
+        "blurb": "Sector 50 families book HiGlow for regular hair spa, threading and mani-pedi sessions at home.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "noida",
+        "slug": "sector-62",
+        "name": "Sector 62",
+        "blurb": "Working near Sector 62's offices? Book an early or late slot at home — we're open till 9 PM.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "noida",
+        "slug": "sector-76",
+        "name": "Sector 76",
+        "blurb": "Sector 76's high-rise societies get our full menu at home, from clean-ups to bridal packages.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "noida",
+        "slug": "sector-120",
+        "name": "Sector 120",
+        "blurb": "Sector 120 residents book the monthly beauty membership and get priority slots at home.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "noida",
+        "slug": "sector-137",
+        "name": "Sector 137",
+        "blurb": "Along the Noida Expressway, Sector 137 gets trained HiGlow beauticians with all products and disposables.",
+        "landmarks": [
+          "Noida Expressway"
+        ],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "delhi",
+        "slug": "mayur-vihar",
+        "name": "Mayur Vihar",
+        "blurb": "Mayur Vihar Phase 1, 2 and 3 get regular HiGlow visits for facials, waxing and pre-bridal care.",
+        "landmarks": [
+          "Phase 1",
+          "Phase 2",
+          "Phase 3"
+        ],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "delhi",
+        "slug": "laxmi-nagar",
+        "name": "Laxmi Nagar",
+        "blurb": "Busy Laxmi Nagar, no salon queue — book a beautician at home in a minute.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "delhi",
+        "slug": "preet-vihar",
+        "name": "Preet Vihar",
+        "blurb": "Preet Vihar homes book our premium salon at home for party makeup and hairstyling before events.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "delhi",
+        "slug": "patparganj",
+        "name": "Patparganj",
+        "blurb": "Patparganj's society apartments get hygienic, on-time beauty services with sanitised kits.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "delhi",
+        "slug": "anand-vihar",
+        "name": "Anand Vihar",
+        "blurb": "Right on the Ghaziabad border, Anand Vihar is minutes from our team — ideal for same-day slots.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "delhi",
+        "slug": "krishna-nagar",
+        "name": "Krishna Nagar",
+        "blurb": "Krishna Nagar brides trust HiGlow for engagement, reception and bridal makeup at home.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "delhi",
+        "slug": "dilshad-garden",
+        "name": "Dilshad Garden",
+        "blurb": "Dilshad Garden families book threading, waxing and mani-pedi together with our combos.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "delhi",
+        "slug": "vivek-vihar",
+        "name": "Vivek Vihar",
+        "blurb": "Vivek Vihar gets our luxury beauty-at-home experience with premium facials and body care.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "greater-noida",
+        "slug": "greater-noida-west",
+        "name": "Greater Noida West",
+        "blurb": "Noida Extension's growing societies get the complete HiGlow menu at home, seven days a week.",
+        "landmarks": [
+          "Noida Extension"
+        ],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "greater-noida",
+        "slug": "gaur-city",
+        "name": "Gaur City",
+        "blurb": "Gaur City residents book quick clean-ups, hair spa and nail art at home without leaving the society.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "greater-noida",
+        "slug": "pari-chowk",
+        "name": "Pari Chowk",
+        "blurb": "Around Pari Chowk, our beauticians visit homes for facials, waxing and bridal makeup.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      },
+      {
+        "city": "greater-noida",
+        "slug": "alpha",
+        "name": "Alpha 1 & 2",
+        "blurb": "Alpha 1 and Alpha 2 homes get on-time salon-at-home visits with sanitised, single-use kits.",
+        "landmarks": [],
+        "nearSalon": false,
+        "seoTitle": "",
+        "seoDescription": "",
+        "active": true
+      }
+    ]
+  }
+}

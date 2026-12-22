@@ -7,7 +7,7 @@ import { EnquiryCounterModel, EnquiryModel, EnquiryStatus, EnquiryType } from '.
 import { publicContactEnquirySchema, publicQuickBookingSchema } from './enquiries.validation';
 import { contactFromWebsiteEnquiry, syncCustomerSafely } from '../customer-profiles/customerProfile.sync';
 
-const PREFIX: Record<EnquiryType, string> = { QUICK_BOOKING: 'QB', CONTACT: 'CE' };
+const PREFIX: Record<EnquiryType, string> = { QUICK_BOOKING: 'QB', CONTACT: 'CE', HIGLOW_QUICK_BOOKING: 'HG' };
 
 async function nextReference(type: EnquiryType) {
   const counter = await EnquiryCounterModel.findOneAndUpdate(
@@ -18,11 +18,15 @@ async function nextReference(type: EnquiryType) {
   return `${PREFIX[type]}-${String(counter.seq).padStart(6, '0')}`;
 }
 
-export async function createQuickBooking(data: z.infer<typeof publicQuickBookingSchema>) {
+// The City Calls website's Quick Book form, or (HIGLOW_QUICK_BOOKING) HiGlow's.
+export async function createQuickBooking(
+  data: z.infer<typeof publicQuickBookingSchema>,
+  type: Extract<EnquiryType, 'QUICK_BOOKING' | 'HIGLOW_QUICK_BOOKING'> = 'QUICK_BOOKING'
+) {
   const services = data.serviceName.split(',').map((s) => s.trim()).filter(Boolean);
   const enquiry = await EnquiryModel.create({
-    type: 'QUICK_BOOKING',
-    referenceNo: await nextReference('QUICK_BOOKING'),
+    type,
+    referenceNo: await nextReference(type),
     name: data.name,
     phone: data.phone,
     services,
@@ -119,7 +123,7 @@ export async function pendingCounts() {
     { $match: { status: 'PENDING' } },
     { $group: { _id: '$type', count: { $sum: 1 } } },
   ]);
-  const counts: Record<EnquiryType, number> = { QUICK_BOOKING: 0, CONTACT: 0 };
+  const counts: Record<EnquiryType, number> = { QUICK_BOOKING: 0, CONTACT: 0, HIGLOW_QUICK_BOOKING: 0 };
   rows.forEach((r) => (counts[r._id] = r.count));
   return counts;
 }

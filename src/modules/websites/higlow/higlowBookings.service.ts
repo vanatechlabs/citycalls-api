@@ -1,8 +1,8 @@
-import { AppError, ConflictError, NotFoundError } from '../../../lib/errors';
+import { AppError, ConflictError, NotFoundError, ValidationError } from '../../../lib/errors';
 import { createRazorpayOrder, razorpayKeyId, verifyRazorpaySignature } from '../../../lib/razorpayAdapter';
 import { createHiGlowRegistration, setHiGlowPayment, updateHiGlowRegistration } from '../../registrations/registrations.service';
 import type { RegistrationPayment } from '../../registrations/registration.model';
-import { higlowCategoryName, higlowServiceBySlug } from './higlowCatalog';
+import { findHiGlowService, getHiGlowCities } from './content/higlowContent.service';
 import { HiGlowPaymentModel, HiGlowQuote } from './higlowPayment.model';
 import { CreateHiGlowBookingInput, HiGlowVisitType } from './higlowBookings.validation';
 
@@ -16,22 +16,40 @@ export const HIGLOW_SALON = {
 
 const VISIT_LABEL: Record<HiGlowVisitType, string> = { SALON: 'At HiGlow salon', HOME: 'At home' };
 
-// Priced here from the HiGlow menu — the website's prices are only a preview.
-export function quoteHiGlowBooking(serviceSlug: string): HiGlowQuote {
-  const service = higlowServiceBySlug(serviceSlug);
-  if (!service) throw new NotFoundError('Service not found');
+// Priced here from the HiGlow menu (Admin → HiGlow → Services & Prices) —
+// the website's prices are only a preview.
+export async function quoteHiGlowBooking(serviceSlug: string): Promise<HiGlowQuote> {
+  const found = await findHiGlowService(serviceSlug);
+  if (!found) {
+    throw new ValidationError([{ field: 'serviceSlug', code: 'SERVICE_UNAVAILABLE', message: 'This service is not available right now. Please choose another.' }]);
+  }
+  const { service, category } = found;
   return {
     serviceSlug: service.slug,
     serviceName: service.name,
-    categoryName: higlowCategoryName(service.category),
+    categoryName: category.title,
     duration: service.duration,
     total: service.price,
+    ...(service.atHome && { atHome: true }),
   };
 }
 
 // Home-only services ("Salon at Home") are always a home visit.
-const visitTypeOf = (booking: CreateHiGlowBookingInput): HiGlowVisitType =>
-  higlowServiceBySlug(booking.serviceSlug)?.atHome ? 'HOME' : booking.visitType;
+const visitTypeOf = (booking: CreateHiGlowBookingInput, quote: HiGlowQuote): HiGlowVisitType =>
+  quote.atHome ? 'HOME' : booking.visitType;
+
+// A home visit needs an address in one of the cities we serve.
+async function checkHomeVisit(booking: CreateHiGlowBookingInput, quote: HiGlowQuote) {
+  if (visitTypeOf(booking, quote) !== 'HOME') return;
+  const errors = [];
+  if (!booking.address) errors.push({ field: 'address', code: 'REQUIRED', message: 'Please enter your address for the home visit' });
+  if (!booking.pincode) errors.push({ field: 'pincode', code: 'REQUIRED', message: 'Please enter your pincode' });
+  const cities = await getHiGlowCities();
+  if (!booking.city || !cities.includes(booking.city)) {
+    errors.push({ field: 'city', code: 'CITY_NOT_SERVED', message: `Please choose your city (${cities.join(', ')})` });
+  }
+  if (errors.length) throw new ValidationError(errors);
+}
 
 function paymentFor(quote: HiGlowQuote, payment: Pick<RegistrationPayment, 'mode' | 'status'> & Partial<RegistrationPayment>): RegistrationPayment {
   return {
@@ -47,7 +65,7 @@ function paymentFor(quote: HiGlowQuote, payment: Pick<RegistrationPayment, 'mode
 // The booking as an admin call: the visit goes in its issues (and the
 // WhatsApp), the menu details in extra details, the payment in its own section.
 export function toHiGlowRegistration(booking: CreateHiGlowBookingInput, quote: HiGlowQuote, payment: RegistrationPayment) {
-  const visitType = visitTypeOf(booking);
+  const visitType = visitTypeOf(booking, quote);
   const home = visitType === 'HOME';
   const city = home ? booking.city ?? HIGLOW_SALON.city : HIGLOW_SALON.city;
   return {
@@ -61,6 +79,8 @@ export function toHiGlowRegistration(booking: CreateHiGlowBookingInput, quote: H
     state: city === 'Delhi' ? 'Delhi' : HIGLOW_SALON.state,
     instructions: booking.instructions,
     serviceName: quote.serviceName,
+    // HiGlow Call Section lists calls per category.
+    serviceGroup: quote.categoryName,
     issues: [VISIT_LABEL[visitType]],
     issueDescription: `${quote.serviceName} (${quote.categoryName}) — ${VISIT_LABEL[visitType].toLowerCase()}`.slice(0, 500),
     // Midnight India time on the chosen day.
@@ -93,7 +113,8 @@ async function retriedCallId(booking: CreateHiGlowBookingInput) {
 }
 
 export async function createHiGlowBooking(booking: CreateHiGlowBookingInput) {
-  const quote = quoteHiGlowBooking(booking.serviceSlug);
+  const quote = await quoteHiGlowBooking(booking.serviceSlug);
+  await checkHomeVisit(booking, quote);
 
   if (booking.paymentMode === 'AFTER_SERVICE') {
     const call = await createHiGlowRegistration(
@@ -135,7 +156,7 @@ export async function createHiGlowBooking(booking: CreateHiGlowBookingInput) {
       orderId: order.id,
       amount: order.amount,
       currency: order.currency,
-      description: `${quote.serviceName} · ${VISIT_LABEL[visitTypeOf(booking)]}`,
+      description: `${quote.serviceName} · ${VISIT_LABEL[visitTypeOf(booking, quote)]}`,
       prefill: { name: booking.fullName, email: booking.email, contact: booking.phone },
     },
   };

@@ -348,7 +348,7 @@ function latestByPhone<T>(model: Model<any>, phones: string[], fields: Record<st
 
 type RegistrationDoc = LatestCall & { source: 'ADMIN' | 'WEBSITE'; serviceCategory?: string; createdBy?: { name: string }; createdAt: Date };
 type CallEnquiryDoc = { enquiryNo: string; source: string; createdBy?: { name: string }; createdAt: Date };
-type WebEnquiryDoc = { referenceNo: string; type: 'QUICK_BOOKING' | 'CONTACT'; createdAt: Date };
+type WebEnquiryDoc = { referenceNo: string; type: 'QUICK_BOOKING' | 'CONTACT' | 'HIGLOW_QUICK_BOOKING'; createdAt: Date };
 type HelpNowBookingDoc = { referenceNo: string; createdAt: Date };
 
 async function activityForPhones(phones: string[]) {
@@ -376,7 +376,7 @@ async function activityForPhones(phones: string[]) {
     const enquiry = enquiryMap.get(phone);
     if (enquiry) options.push({ kind: 'CALL_ENQUIRY', label: 'Call Enquiry', detail: enquiry.source, ref: enquiry.enquiryNo, by: enquiry.createdBy?.name, at: enquiry.createdAt });
     const web = webMap.get(phone);
-    if (web) options.push({ kind: 'WEBSITE', label: 'Website', detail: web.type === 'QUICK_BOOKING' ? 'Quick Booking' : 'Contact form', ref: web.referenceNo, at: web.createdAt });
+    if (web) options.push({ kind: 'WEBSITE', label: 'Website', detail: web.type === 'QUICK_BOOKING' ? 'Quick Booking' : web.type === 'HIGLOW_QUICK_BOOKING' ? 'HiGlow Quick Booking' : 'Contact form', ref: web.referenceNo, at: web.createdAt });
     const helpNow = helpNowMap.get(phone);
     if (helpNow) options.push({ kind: 'WEBSITE', label: 'Website', detail: 'Help Now Quick Book', ref: helpNow.referenceNo, at: helpNow.createdAt });
 
