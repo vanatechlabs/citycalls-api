@@ -93,10 +93,14 @@ export const env = {
 // What cors()/socket.io actually allow. Outside production, any localhost port
 // is accepted too — local dev servers (Next/Vite) hop to 3001, 3002, … when
 // their default port is taken, and each hop otherwise shows up as a CORS error.
+// The HiGlow salon website books through the public HiGlow API, so its
+// domains are always allowed (no CORS_ALLOWED_ORIGINS change needed).
+const HIGLOW_ORIGINS = ['https://higlow.in', 'https://www.higlow.in', 'https://salon.citycalls.in'];
+const allowedOrigins = [...new Set([...env.corsAllowedOrigins, ...HIGLOW_ORIGINS])];
 export const corsOrigins: (string | RegExp)[] =
   env.nodeEnv === 'production'
-    ? env.corsAllowedOrigins
-    : [...env.corsAllowedOrigins, /^http:\/\/(localhost|127\.0\.0\.1):\d+$/];
+    ? allowedOrigins
+    : [...allowedOrigins, /^http:\/\/(localhost|127\.0\.0\.1):\d+$/];
 
 if (env.nodeEnv === 'production') {
   const insecureDefaults = ['dev-access-secret-change-me', 'dev-refresh-secret-change-me'];

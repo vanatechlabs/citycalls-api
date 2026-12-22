@@ -2,7 +2,7 @@ import { Model, PipelineStage } from 'mongoose';
 import { CallEnquiryModel } from '../call-enquiries/callEnquiry';
 import { EnquiryModel } from '../enquiries/enquiry.model';
 import { RegistrationModel, RegistrationStatus } from '../registrations/registration.model';
-import { HELP_NOW_SERVICE_CATEGORY, transitionRegistration } from '../registrations/registrations.service';
+import { HELP_NOW_SERVICE_CATEGORY, HIGLOW_SERVICE_CATEGORY, transitionRegistration } from '../registrations/registrations.service';
 import { HelpNowQuickBookingModel } from '../websites/help-now/quick-bookings/helpNowQuickBooking.model';
 import { ActorSnapshot } from '../../lib/actor';
 import { ConflictError, NotFoundError } from '../../lib/errors';
@@ -370,7 +370,7 @@ async function activityForPhones(phones: string[]) {
     const options: CustomerSource[] = [];
     if (call) {
       options.push(call.source === 'WEBSITE'
-        ? { kind: 'WEBSITE', label: 'Website', detail: call.serviceCategory === HELP_NOW_SERVICE_CATEGORY ? 'Help Now booking' : 'Online booking', ref: call.registrationNo, at: call.createdAt }
+        ? { kind: 'WEBSITE', label: 'Website', detail: call.serviceCategory === HELP_NOW_SERVICE_CATEGORY ? 'Help Now booking' : call.serviceCategory === HIGLOW_SERVICE_CATEGORY ? 'HiGlow booking' : 'Online booking', ref: call.registrationNo, at: call.createdAt }
         : { kind: 'ADD_NEW_CALL', label: 'Add New Call', ref: call.registrationNo, by: call.createdBy?.name, at: call.createdAt });
     }
     const enquiry = enquiryMap.get(phone);

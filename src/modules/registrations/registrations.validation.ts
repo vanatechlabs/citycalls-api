@@ -90,8 +90,8 @@ const registrationFilterFields = {
   serviceCategory: z.string().trim().max(120).optional(),
   // Exact service, e.g. a Help Now service ("Dish Washing").
   serviceName: z.string().trim().max(150).optional(),
-  // CITY_CALLS = everything except Help Now; HELP_NOW = only Help Now.
-  website: z.enum(['CITY_CALLS', 'HELP_NOW']).optional(),
+  // CITY_CALLS = everything except Help Now and HiGlow; HELP_NOW / HIGLOW = only that site's.
+  website: z.enum(['CITY_CALLS', 'HELP_NOW', 'HIGLOW']).optional(),
   serviceId: objectIdSchema.optional(),
   from: dayString.optional(),
   to: dayString.optional(),

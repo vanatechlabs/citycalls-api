@@ -74,21 +74,22 @@ export async function createWebsiteRegistration(
 }
 
 export const HELP_NOW_SERVICE_CATEGORY = 'Help Now';
+// HiGlow (beauty & salon by CityCalls, higlow.in) bookings → HiGlow Call Section.
+export const HIGLOW_SERVICE_CATEGORY = 'HiGlow';
+// Calls from the other websites, each with its own call section in admin.
+export const OWN_SECTION_CATEGORIES = [HELP_NOW_SERVICE_CATEGORY, HIGLOW_SERVICE_CATEGORY];
+type SiteCategory = typeof HELP_NOW_SERVICE_CATEGORY | typeof HIGLOW_SERVICE_CATEGORY;
 
-// Help Now (helpnow.citycalls.in) bookings. Its services aren't Navbar List
-// links, so the name comes from the booking and the category is Help Now.
-// Help Now booking → a call in Admin → Help Now Call Section. `notify: false`
-// for an online booking whose payment hasn't come in yet: the customer gets
-// the "booking received" WhatsApp only once it's paid (markHelpNowRegistrationPaid).
-export async function createHelpNowRegistration(
+// A booking from the Help Now / HiGlow website. Their services aren't Navbar
+// List links, so the name comes from the booking and the category is the
+// site's. `notify: false` for an online booking whose payment hasn't come in
+// yet: the customer gets the "booking received" WhatsApp only once it's paid.
+async function createSiteRegistration(
+  category: SiteCategory,
   data: Record<string, unknown> & { serviceName: string },
   { notify = true }: { notify?: boolean } = {}
 ) {
-  const registration = await insertRegistration(
-    { ...data, serviceCategory: HELP_NOW_SERVICE_CATEGORY },
-    'WEBSITE',
-    WEBSITE_ACTOR
-  );
+  const registration = await insertRegistration({ ...data, serviceCategory: category }, 'WEBSITE', WEBSITE_ACTOR);
   const summary = notify
     ? confirmWebsiteBooking(registration)
     : { registrationNo: registration.registrationNo, serviceName: registration.serviceName };
@@ -97,9 +98,9 @@ export async function createHelpNowRegistration(
 
 // A customer who retried an unpaid online booking: the same call is updated
 // with the new details instead of a second call being made.
-export async function updateHelpNowRegistration(id: string, data: Record<string, unknown>) {
+async function updateSiteRegistration(category: SiteCategory, id: string, data: Record<string, unknown>) {
   const registration = await RegistrationModel.findOneAndUpdate(
-    { _id: id, serviceCategory: HELP_NOW_SERVICE_CATEGORY },
+    { _id: id, serviceCategory: category },
     { $set: { ...data, updatedBy: WEBSITE_ACTOR } },
     { new: true, runValidators: true }
   );
@@ -107,18 +108,17 @@ export async function updateHelpNowRegistration(id: string, data: Record<string,
   return { registrationNo: registration.registrationNo, serviceName: registration.serviceName, id: registration._id.toString() };
 }
 
-// Online payment result on a Help Now call: FAILED keeps it as a lead to
+type SitePaymentPatch = { status: 'PAID' | 'FAILED'; paymentId?: string; paidAt?: Date; failureReason?: string };
+
+// Online payment result on a website call: FAILED keeps it as a lead to
 // call back; PAID also sends the customer the "booking received" WhatsApp.
-export async function setHelpNowPayment(
-  id: string,
-  patch: { status: 'PAID' | 'FAILED'; paymentId?: string; paidAt?: Date; failureReason?: string }
-) {
+async function setSitePayment(category: SiteCategory, id: string, patch: SitePaymentPatch) {
   const set: Record<string, unknown> = { 'payment.status': patch.status, 'payment.updatedAt': new Date() };
   if (patch.paymentId) set['payment.paymentId'] = patch.paymentId;
   if (patch.paidAt) set['payment.paidAt'] = patch.paidAt;
   if (patch.status === 'FAILED') set['payment.failureReason'] = (patch.failureReason ?? 'Payment failed').slice(0, 300);
   const registration = await RegistrationModel.findOneAndUpdate(
-    { _id: id, serviceCategory: HELP_NOW_SERVICE_CATEGORY },
+    { _id: id, serviceCategory: category },
     patch.status === 'PAID' ? { $set: set, $unset: { 'payment.failureReason': '' } } : { $set: set },
     { new: true }
   );
@@ -128,6 +128,20 @@ export async function setHelpNowPayment(
     : { registrationNo: registration.registrationNo, serviceName: registration.serviceName };
   return { ...summary, id: registration._id.toString() };
 }
+
+// Help Now booking → a call in Admin → Help Now Call Section.
+export const createHelpNowRegistration = (data: Record<string, unknown> & { serviceName: string }, options?: { notify?: boolean }) =>
+  createSiteRegistration(HELP_NOW_SERVICE_CATEGORY, data, options);
+export const updateHelpNowRegistration = (id: string, data: Record<string, unknown>) =>
+  updateSiteRegistration(HELP_NOW_SERVICE_CATEGORY, id, data);
+export const setHelpNowPayment = (id: string, patch: SitePaymentPatch) => setSitePayment(HELP_NOW_SERVICE_CATEGORY, id, patch);
+
+// HiGlow booking → a call in Admin → HiGlow Call Section.
+export const createHiGlowRegistration = (data: Record<string, unknown> & { serviceName: string }, options?: { notify?: boolean }) =>
+  createSiteRegistration(HIGLOW_SERVICE_CATEGORY, data, options);
+export const updateHiGlowRegistration = (id: string, data: Record<string, unknown>) =>
+  updateSiteRegistration(HIGLOW_SERVICE_CATEGORY, id, data);
+export const setHiGlowPayment = (id: string, patch: SitePaymentPatch) => setSitePayment(HIGLOW_SERVICE_CATEGORY, id, patch);
 
 function confirmWebsiteBooking(registration: Awaited<ReturnType<typeof insertRegistration>>) {
   // Runs in the background — the booking never waits on WhatsApp.
@@ -223,9 +237,18 @@ export async function getUnreadRegistrations() {
   // Help Now Call Section: per service.
   const byService: Record<string, number> = {};
   const newByService: Record<string, number> = {};
+  // HiGlow Call Section: per service too.
+  const higlowByService: Record<string, number> = {};
+  const higlowNewByService: Record<string, number> = {};
   for (const row of byCategoryRows) {
     const category = row._id.category ?? 'Uncategorised';
     const isNew = row._id.status === 'NEW';
+    if (category === HIGLOW_SERVICE_CATEGORY) {
+      const service = row._id.service ?? 'Other';
+      higlowByService[service] = (higlowByService[service] ?? 0) + row.count;
+      if (isNew) higlowNewByService[service] = (higlowNewByService[service] ?? 0) + row.count;
+      continue;
+    }
     if (category === HELP_NOW_SERVICE_CATEGORY) {
       const service = row._id.service ?? 'Other';
       byService[service] = (byService[service] ?? 0) + row.count;
@@ -243,6 +266,7 @@ export async function getUnreadRegistrations() {
     newTotal: sum(newByCategory),
     newByCategory,
     helpNow: { total: sum(byService), byService, newTotal: sum(newByService), newByService },
+    higlow: { total: sum(higlowByService), byService: higlowByService, newTotal: sum(higlowNewByService), newByService: higlowNewByService },
     latest,
   };
 }
@@ -274,7 +298,7 @@ interface RegistrationFilterParams {
   source?: RegistrationSource;
   serviceCategory?: string;
   serviceName?: string;
-  website?: 'CITY_CALLS' | 'HELP_NOW';
+  website?: 'CITY_CALLS' | 'HELP_NOW' | 'HIGLOW';
   serviceId?: string;
   from?: string;
   to?: string;
@@ -306,9 +330,10 @@ function buildFilter(params: RegistrationFilterParams) {
 
   if (params.source) filter.source = params.source;
   if (params.serviceCategory) filter.serviceCategory = params.serviceCategory;
-  // Help Now calls have their own section; City Calls lists leave them out.
+  // Help Now and HiGlow calls have their own sections; City Calls lists leave them out.
   else if (params.website === 'HELP_NOW') filter.serviceCategory = HELP_NOW_SERVICE_CATEGORY;
-  else if (params.website === 'CITY_CALLS') filter.serviceCategory = { $ne: HELP_NOW_SERVICE_CATEGORY };
+  else if (params.website === 'HIGLOW') filter.serviceCategory = HIGLOW_SERVICE_CATEGORY;
+  else if (params.website === 'CITY_CALLS') filter.serviceCategory = { $nin: OWN_SECTION_CATEGORIES };
   if (params.serviceName) filter.serviceName = params.serviceName;
   // Cast explicitly — this filter also feeds aggregate(), which doesn't cast.
   if (params.serviceId) filter.serviceId = new Types.ObjectId(params.serviceId);

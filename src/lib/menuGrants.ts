@@ -14,7 +14,7 @@ const MENU_GRANTS: { key: string; module: string; actions: string[] }[] = [
     key: `${section}::*`, module: 'marketing', actions: USE,
   })),
   { key: 'Communications::Campaigns', module: 'marketing', actions: USE },
-  ...['Service Call Section', 'Help Now Call Section', 'Call Enquiry Section', 'Customer Section', 'Customers'].map((section) => ({
+  ...['Service Call Section', 'Help Now Call Section', 'HiGlow Call Section', 'Call Enquiry Section', 'Customer Section', 'Customers'].map((section) => ({
     key: `${section}::*`, module: 'customers', actions: USE,
   })),
   { key: 'Beauty & Salon::Beauty Customers', module: 'customers', actions: USE },
