@@ -77,7 +77,7 @@ export const updateRegistrationSchema = z.object(registrationFields).partial().e
 export const transitionRegistrationSchema = z.object({
   status: z.enum(['ACTIVE', 'PENDING', 'REOPENED', 'CLOSED', 'CANCELLED']),
   note: z.string().trim().min(1, 'Please write a note').max(1000),
-  // With PENDING: "Part Pending" (waiting for a spare part).
+  // With PENDING: "Pending Parts" (waiting for a spare part).
   partPending: z.boolean().optional(),
 }).strict();
 
@@ -100,6 +100,8 @@ const registrationFilterFields = {
 export const listRegistrationsQuerySchema = z.object({
   ...registrationFilterFields,
   status: z.enum(REGISTRATION_STATUSES).optional(),
+  // With PENDING: true = the Pending Parts Call list, false = Pending Call.
+  partPending: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 }).strict();

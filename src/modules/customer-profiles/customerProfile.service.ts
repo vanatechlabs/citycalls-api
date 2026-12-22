@@ -212,7 +212,7 @@ export async function searchCustomers(raw: string) {
 
 // ── All Customers ──────────────────────────────────────────────────────────
 // A customer's status on All Customers is their latest Service Call's status
-// (Pending split into Pending / Part Pending). With no call yet they are a
+// (Pending split into Pending / Pending Parts). With no call yet they are a
 // New Enquiry — until closed from All Customers; a later enquiry opens it again.
 export const CUSTOMER_STATUSES = ['NEW', 'ACTIVE', 'PENDING', 'PART_PENDING', 'REOPENED', 'CLOSED', 'CANCELLED'] as const;
 export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number];
@@ -463,7 +463,7 @@ export async function setCustomerStatus(
 // ── Excel ──────────────────────────────────────────────────────────────────
 const EXPORT_LIMIT = 20_000;
 const STATUS_LABELS: Record<CustomerStatus, string> = {
-  NEW: 'New', ACTIVE: 'Active', PENDING: 'Pending', PART_PENDING: 'Part Pending', REOPENED: 'Reopened', CLOSED: 'Closed', CANCELLED: 'Cancelled',
+  NEW: 'New', ACTIVE: 'Active', PENDING: 'Pending', PART_PENDING: 'Pending Parts', REOPENED: 'Reopened', CLOSED: 'Closed', CANCELLED: 'Cancelled',
 };
 const KIND_LABELS: Record<CustomerKind, string> = { NEW: 'New / Enquiry only', FIRST_TIME: 'First-time', REPEAT: 'Repeat', LOYAL: 'Loyal' };
 

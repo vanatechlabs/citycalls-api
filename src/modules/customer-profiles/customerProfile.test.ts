@@ -84,7 +84,7 @@ describe('Customer profiles', () => {
     expect(customerStatusSchema.safeParse({ status: 'CLOSED', note: 'x', registrationId: '64b7f0c2a1b2c3d4e5f60718' }).success).toBe(true);
   });
 
-  it('a Pending call can be tagged Part Pending', () => {
+  it('a Pending call can go to Pending Parts', () => {
     expect(transitionRegistrationSchema.parse({ status: 'PENDING', note: 'Part ordered', partPending: true })).toMatchObject({ partPending: true });
     expect(transitionRegistrationSchema.safeParse({ status: 'PENDING', note: 'x', partPending: 'yes' }).success).toBe(false);
   });

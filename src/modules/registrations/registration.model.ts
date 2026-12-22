@@ -36,7 +36,7 @@ export interface StageNote {
 export interface StatusHistoryEntry {
   from?: RegistrationStatus;
   to: RegistrationStatus;
-  // Moved to Pending as "Part Pending" (waiting for a spare part).
+  // Moved to Pending as "Pending Parts" (waiting for a spare part).
   partPending?: boolean;
   note?: string;
   by: RegistrationActor;
@@ -115,7 +115,7 @@ export interface IRegistration extends Document {
   couponCode?: string;
   status: RegistrationStatus;
   // A Pending call waiting for a spare part — still in the Pending Call list,
-  // tagged "Part Pending". Cleared when the call leaves Pending.
+  // in the Pending Parts Call list. Cleared when the call leaves Pending.
   partPending?: boolean;
   lifecycleVersion?: number;
   // Note of the latest status move (every move's note is in statusHistory).

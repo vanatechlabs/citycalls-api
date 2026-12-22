@@ -282,6 +282,8 @@ interface RegistrationFilterParams {
 
 interface ListRegistrationsParams extends RegistrationFilterParams {
   status?: RegistrationStatus;
+  // Pending Parts Call (true) vs the other Pending calls (false).
+  partPending?: boolean;
   page: number;
   limit: number;
 }
@@ -329,6 +331,7 @@ function buildFilter(params: RegistrationFilterParams) {
 export async function listRegistrations(params: ListRegistrationsParams) {
   const filter = buildFilter(params);
   if (params.status) filter.status = params.status;
+  if (params.partPending !== undefined) filter.partPending = params.partPending ? true : { $ne: true };
 
   const [items, total] = await Promise.all([
     RegistrationModel.find(filter)
@@ -359,7 +362,7 @@ export async function getRegistrationStats(params: RegistrationFilterParams) {
   // every tab keeps showing its own number while another tab is selected.
   const crossCategoryFilter = buildFilter({ ...params, serviceCategory: undefined, serviceName: undefined, serviceId: undefined });
 
-  const [byStatusRows, byCategoryRows, today, couponApplied, categories] = await Promise.all([
+  const [byStatusRows, byCategoryRows, today, couponApplied, categories, pendingParts] = await Promise.all([
     RegistrationModel.aggregate<{ _id: RegistrationStatus; count: number }>([
       { $match: filter },
       { $group: { _id: '$status', count: { $sum: 1 } } },
@@ -372,6 +375,8 @@ export async function getRegistrationStats(params: RegistrationFilterParams) {
     RegistrationModel.countDocuments({ ...filter, couponCode: { $nin: [null, ''] } }),
     // Every category ever used, unfiltered, for the list's category dropdown.
     RegistrationModel.distinct('serviceCategory'),
+    // Of the PENDING ones, those waiting for a spare part (Pending Parts Call).
+    RegistrationModel.countDocuments({ ...filter, status: 'PENDING', partPending: true }),
   ]);
 
   const byStatus = Object.fromEntries(REGISTRATION_STATUSES.map((s) => [s, 0])) as Record<RegistrationStatus, number>;
@@ -390,6 +395,7 @@ export async function getRegistrationStats(params: RegistrationFilterParams) {
     today,
     couponApplied,
     byStatus,
+    pendingParts,
     byCategory,
     categories: (categories as (string | null)[]).filter((c): c is string => !!c).sort(),
   };
@@ -421,8 +427,8 @@ export async function updateRegistration(id: string, data: Record<string, unknow
 
 // Moves a call to another status with a note; only the moves in
 // REGISTRATION_TRANSITIONS are allowed. partPending (with PENDING) tags it
-// "Part Pending"; a Pending call can also switch between Pending and Part
-// Pending — it stays a Pending call, only the tag changes.
+// "Pending Parts"; a Pending call can also switch between Pending and
+// Pending Parts — it stays a Pending call, only the tag changes.
 export async function transitionRegistration(
   id: string,
   to: RegistrationStatus,
@@ -436,7 +442,7 @@ export async function transitionRegistration(
   const from = registration.status;
   const part = to === 'PENDING' && partPending;
   if (from === 'PENDING' && to === 'PENDING') {
-    if (!!registration.partPending === part) throw new ConflictError(`The call is already ${part ? 'Part Pending' : 'Pending'}`);
+    if (!!registration.partPending === part) throw new ConflictError(`The call is already ${part ? 'in Pending Parts' : 'Pending'}`);
   } else {
     const allowed = REGISTRATION_TRANSITIONS[from] ?? [];
     if (!allowed.includes(to)) throw new InvalidTransitionError(from, allowed);
