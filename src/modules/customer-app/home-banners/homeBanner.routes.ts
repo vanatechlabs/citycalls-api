@@ -6,6 +6,7 @@ import * as controller from './homeBanner.controller';
 import {
   createHomeBannerSchema,
   listHomeBannersQuerySchema,
+  setHomeBannerButtonsSchema,
   updateHomeBannerSchema,
 } from './homeBanner.validation';
 
@@ -34,6 +35,14 @@ router.post(
   requirePermission('marketing', 'create'),
   validate(createHomeBannerSchema),
   controller.createHomeBannerHandler
+);
+// Before the /:id routes so "button-visibility" is never read as an id.
+router.post(
+  `${adminPath}/button-visibility`,
+  authMiddleware,
+  requirePermission('marketing', 'edit'),
+  validate(setHomeBannerButtonsSchema),
+  controller.setAllHomeBannerButtonsHandler
 );
 router.patch(
   `${adminPath}/:id`,

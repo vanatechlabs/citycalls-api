@@ -1,5 +1,5 @@
 import { NotFoundError } from '../../../lib/errors';
-import { HomeBannerModel, HomeBannerStatus } from './homeBanner.model';
+import { IHomeBanner, HomeBannerModel, HomeBannerStatus } from './homeBanner.model';
 
 interface ListHomeBannersParams {
   q?: string;
@@ -24,10 +24,19 @@ export async function listHomeBanners(params: ListHomeBannersParams) {
 }
 
 // What the customer app shows: active banners that have an image.
+// A hidden button goes out as empty text: every app version, installs
+// from before the switch existed included, draws no button for it.
+function toPublicBanner(banner: IHomeBanner) {
+  const json = banner.toJSON() as Record<string, unknown>;
+  if (banner.showButton === false) json.buttonText = '';
+  return json;
+}
+
 export async function listPublicHomeBanners() {
-  return HomeBannerModel.find({ status: 'ACTIVE', image: { $exists: true, $ne: '' } })
+  const banners = await HomeBannerModel.find({ status: 'ACTIVE', image: { $exists: true, $ne: '' } })
     .sort({ sortOrder: 1, createdAt: 1 })
     .select('-status');
+  return banners.map(toPublicBanner);
 }
 
 export async function getHomeBanner(id: string) {
@@ -47,6 +56,21 @@ export async function updateHomeBanner(id: string, data: Record<string, unknown>
   });
   if (!banner) throw new NotFoundError('Home banner not found');
   return banner;
+}
+
+// Bulk switch for the page. Showing again skips banners that have no
+// saved button text: they have nothing to show, so they stay hidden.
+export async function setAllHomeBannerButtons(showButton: boolean) {
+  if (!showButton) {
+    const result = await HomeBannerModel.updateMany({ showButton: { $ne: false } }, { $set: { showButton: false } });
+    return { updated: result.modifiedCount, skipped: 0 };
+  }
+  const result = await HomeBannerModel.updateMany(
+    { showButton: false, buttonText: { $nin: ['', null] } },
+    { $set: { showButton: true } }
+  );
+  const skipped = await HomeBannerModel.countDocuments({ showButton: false });
+  return { updated: result.modifiedCount, skipped };
 }
 
 export async function deleteHomeBanner(id: string) {

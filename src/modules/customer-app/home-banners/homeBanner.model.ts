@@ -12,6 +12,8 @@ export interface IHomeBanner extends Document {
   titleLine2: string;
   description: string;
   buttonText: string;
+  // false = the slide shows no button; tapping the slide still opens it.
+  showButton: boolean;
   image?: string;
   altText?: string;
   // The service the banner opens in the app; empty = the app picks the
@@ -29,7 +31,9 @@ const homeBannerSchema = new Schema<IHomeBanner>(
     titleLine1: { type: String, required: true, trim: true, maxlength: 60 },
     titleLine2: { type: String, required: true, trim: true, maxlength: 60 },
     description: { type: String, required: true, trim: true, maxlength: 200 },
-    buttonText: { type: String, required: true, trim: true, maxlength: 40 },
+    // Kept while the button is hidden, so switching it back on restores it.
+    buttonText: { type: String, trim: true, maxlength: 40, default: '' },
+    showButton: { type: Boolean, default: true },
     // Attached right after creation by the shared file-upload flow, once the
     // new banner's Mongo id is available (same as the website hero slides).
     image: { type: String, trim: true },

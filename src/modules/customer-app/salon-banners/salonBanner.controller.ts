@@ -48,6 +48,15 @@ export async function updateSalonBannerHandler(req: ScopedRequest, res: Response
   }
 }
 
+export async function setAllSalonBannerButtonsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    const result = await salonBannerService.setAllSalonBannerButtons(req.body.showButton);
+    sendSuccess(res, result, req.body.showButton ? 'HiGlow banner buttons shown' : 'HiGlow banner buttons hidden');
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function deleteSalonBannerHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     await salonBannerService.deleteSalonBanner(paramAsString(req.params.id));

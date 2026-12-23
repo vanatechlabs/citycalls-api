@@ -48,6 +48,15 @@ export async function updateHelpNowBannerHandler(req: ScopedRequest, res: Respon
   }
 }
 
+export async function setAllHelpNowBannerButtonsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    const result = await helpNowBannerService.setAllHelpNowBannerButtons(req.body.showButton);
+    sendSuccess(res, result, req.body.showButton ? 'ClapPro banner buttons shown' : 'ClapPro banner buttons hidden');
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function deleteHelpNowBannerHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     await helpNowBannerService.deleteHelpNowBanner(paramAsString(req.params.id));

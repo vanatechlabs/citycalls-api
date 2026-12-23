@@ -1,5 +1,5 @@
 import { NotFoundError } from '../../../lib/errors';
-import { SalonBannerModel, SalonBannerStatus } from './salonBanner.model';
+import { ISalonBanner, SalonBannerModel, SalonBannerStatus } from './salonBanner.model';
 
 interface ListSalonBannersParams {
   q?: string;
@@ -24,10 +24,19 @@ export async function listSalonBanners(params: ListSalonBannersParams) {
 }
 
 // What the customer app shows: active banners that have an image.
+// A hidden button goes out as empty text: every app version, installs
+// from before the switch existed included, draws no button for it.
+function toPublicBanner(banner: ISalonBanner) {
+  const json = banner.toJSON() as Record<string, unknown>;
+  if (banner.showButton === false) json.buttonText = '';
+  return json;
+}
+
 export async function listPublicSalonBanners() {
-  return SalonBannerModel.find({ status: 'ACTIVE', image: { $exists: true, $ne: '' } })
+  const banners = await SalonBannerModel.find({ status: 'ACTIVE', image: { $exists: true, $ne: '' } })
     .sort({ sortOrder: 1, createdAt: 1 })
     .select('-status');
+  return banners.map(toPublicBanner);
 }
 
 export async function getSalonBanner(id: string) {
@@ -47,6 +56,21 @@ export async function updateSalonBanner(id: string, data: Record<string, unknown
   });
   if (!banner) throw new NotFoundError('Salon banner not found');
   return banner;
+}
+
+// Bulk switch for the page. Showing again skips banners that have no
+// saved button text: they have nothing to show, so they stay hidden.
+export async function setAllSalonBannerButtons(showButton: boolean) {
+  if (!showButton) {
+    const result = await SalonBannerModel.updateMany({ showButton: { $ne: false } }, { $set: { showButton: false } });
+    return { updated: result.modifiedCount, skipped: 0 };
+  }
+  const result = await SalonBannerModel.updateMany(
+    { showButton: false, buttonText: { $nin: ['', null] } },
+    { $set: { showButton: true } }
+  );
+  const skipped = await SalonBannerModel.countDocuments({ showButton: false });
+  return { updated: result.modifiedCount, skipped };
 }
 
 export async function deleteSalonBanner(id: string) {

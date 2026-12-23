@@ -6,6 +6,7 @@ import * as controller from './helpNowBanner.controller';
 import {
   createHelpNowBannerSchema,
   listHelpNowBannersQuerySchema,
+  setHelpNowBannerButtonsSchema,
   updateHelpNowBannerSchema,
 } from './helpNowBanner.validation';
 
@@ -34,6 +35,14 @@ router.post(
   requirePermission('marketing', 'create'),
   validate(createHelpNowBannerSchema),
   controller.createHelpNowBannerHandler
+);
+// Before the /:id routes so "button-visibility" is never read as an id.
+router.post(
+  `${adminPath}/button-visibility`,
+  authMiddleware,
+  requirePermission('marketing', 'edit'),
+  validate(setHelpNowBannerButtonsSchema),
+  controller.setAllHelpNowBannerButtonsHandler
 );
 router.patch(
   `${adminPath}/:id`,

@@ -17,7 +17,9 @@ const homeBannerFields = {
   titleLine1: z.string().trim().min(1).max(60),
   titleLine2: z.string().trim().min(1).max(60),
   description: z.string().trim().min(1).max(200),
-  buttonText: z.string().trim().min(1).max(40),
+  // Required only while the button is shown (see requireButtonText).
+  buttonText: z.string().trim().max(40).default(''),
+  showButton: z.boolean().default(true),
   image: imagePathSchema.optional(),
   altText: z.string().trim().max(160).optional(),
   serviceId: serviceLinkSchema,
@@ -25,14 +27,21 @@ const homeBannerFields = {
   status: z.enum(HOME_BANNER_STATUSES).default('ACTIVE'),
 };
 
-export const createHomeBannerSchema = z.object(homeBannerFields).strict();
+const BUTTON_TEXT_NEEDED = {
+  message: 'Button text is required while the button is shown',
+  path: ['buttonText'],
+};
+
+export const createHomeBannerSchema = z.object(homeBannerFields).strict()
+  .refine((value) => !value.showButton || value.buttonText.length > 0, BUTTON_TEXT_NEEDED);
 
 export const updateHomeBannerSchema = z.object({
   tagLine: homeBannerFields.tagLine.optional(),
   titleLine1: homeBannerFields.titleLine1.optional(),
   titleLine2: homeBannerFields.titleLine2.optional(),
   description: homeBannerFields.description.optional(),
-  buttonText: homeBannerFields.buttonText.optional(),
+  buttonText: z.string().trim().max(40).optional(),
+  showButton: z.boolean().optional(),
   image: imagePathSchema.optional(),
   altText: z.string().trim().max(160).optional(),
   serviceId: serviceLinkSchema,
@@ -40,9 +49,16 @@ export const updateHomeBannerSchema = z.object({
   status: z.enum(HOME_BANNER_STATUSES).optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, {
   message: 'At least one field must be supplied',
-});
+})
+  // Clearing the text only works together with hiding the button.
+  .refine((value) => value.buttonText !== '' || value.showButton === false, BUTTON_TEXT_NEEDED);
 
 export const listHomeBannersQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   status: z.enum(HOME_BANNER_STATUSES).optional(),
+}).strict();
+
+// Show or hide the button on every banner of this page at once.
+export const setHomeBannerButtonsSchema = z.object({
+  showButton: z.boolean(),
 }).strict();

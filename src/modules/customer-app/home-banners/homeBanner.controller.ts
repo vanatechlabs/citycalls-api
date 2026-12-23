@@ -48,6 +48,15 @@ export async function updateHomeBannerHandler(req: ScopedRequest, res: Response,
   }
 }
 
+export async function setAllHomeBannerButtonsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    const result = await homeBannerService.setAllHomeBannerButtons(req.body.showButton);
+    sendSuccess(res, result, req.body.showButton ? 'Home banner buttons shown' : 'Home banner buttons hidden');
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function deleteHomeBannerHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     await homeBannerService.deleteHomeBanner(paramAsString(req.params.id));

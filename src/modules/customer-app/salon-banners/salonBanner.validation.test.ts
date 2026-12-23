@@ -23,6 +23,24 @@ describe('Customer app salon banner validation', () => {
     expect(createSalonBannerSchema.safeParse({ ...validBanner, buttonText: undefined }).success).toBe(false);
   });
 
+  it('shows the button by default', () => {
+    expect(createSalonBannerSchema.parse(validBanner).showButton).toBe(true);
+  });
+
+  it('allows a banner with its button hidden and no button text', () => {
+    const result = createSalonBannerSchema.parse({ ...validBanner, buttonText: '', showButton: false });
+    expect(result.showButton).toBe(false);
+    expect(result.buttonText).toBe('');
+    expect(createSalonBannerSchema.safeParse({ ...validBanner, buttonText: undefined, showButton: false }).success).toBe(true);
+  });
+
+  it('needs button text only while the button is shown, on update too', () => {
+    expect(updateSalonBannerSchema.safeParse({ showButton: false, buttonText: '' }).success).toBe(true);
+    expect(updateSalonBannerSchema.safeParse({ showButton: true, buttonText: '' }).success).toBe(false);
+    expect(updateSalonBannerSchema.safeParse({ buttonText: '' }).success).toBe(false);
+    expect(updateSalonBannerSchema.safeParse({ showButton: true, buttonText: 'Book Now' }).success).toBe(true);
+  });
+
   it('accepts an uploaded local image path on update', () => {
     expect(updateSalonBannerSchema.safeParse({ image: '/uploads/development/APP_SALON_BANNER/id/image.webp' }).success).toBe(true);
   });

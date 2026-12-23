@@ -6,6 +6,7 @@ import * as controller from './salonBanner.controller';
 import {
   createSalonBannerSchema,
   listSalonBannersQuerySchema,
+  setSalonBannerButtonsSchema,
   updateSalonBannerSchema,
 } from './salonBanner.validation';
 
@@ -34,6 +35,14 @@ router.post(
   requirePermission('marketing', 'create'),
   validate(createSalonBannerSchema),
   controller.createSalonBannerHandler
+);
+// Before the /:id routes so "button-visibility" is never read as an id.
+router.post(
+  `${adminPath}/button-visibility`,
+  authMiddleware,
+  requirePermission('marketing', 'edit'),
+  validate(setSalonBannerButtonsSchema),
+  controller.setAllSalonBannerButtonsHandler
 );
 router.patch(
   `${adminPath}/:id`,
