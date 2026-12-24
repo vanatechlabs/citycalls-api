@@ -57,6 +57,7 @@ import callEnquiryRoutes from './modules/call-enquiries/callEnquiry.routes';
 import cityCallsHomeTestimonialsRoutes from './modules/websites/city-calls/home-page/testimonials/testimonials.routes';
 import cityCallsBlogsRoutes from './modules/websites/city-calls/blogs/blogs.routes';
 import cityCallsLocationPagesRoutes from './modules/websites/city-calls/location-pages/locationPage.routes';
+import cityCallsCityCardsRoutes from './modules/websites/city-calls/city-cards/cityCards.routes';
 import cityCallsSubLocationPagesRoutes from './modules/websites/city-calls/sub-location-pages/subLocationPage.routes';
 import cityCallsAllServicesRoutes from './modules/websites/city-calls/all-services/allServices.routes';
 import cityCallsHomeFaqRoutes from './modules/websites/city-calls/home-page/faq/faq.routes';
@@ -163,6 +164,7 @@ export function createApp(): Application {
   app.use('/api/v1', cityCallsBlogsRoutes);
   app.use('/api/v1', cityCallsLocationPagesRoutes);
   app.use('/api/v1', cityCallsSubLocationPagesRoutes);
+  app.use('/api/v1', cityCallsCityCardsRoutes);
   app.use('/api/v1', cityCallsAllServicesRoutes);
   app.use('/api/v1', cityCallsHomeFaqRoutes);
   app.use('/api/v1', cityCallsHomeKeyFeaturesRoutes);

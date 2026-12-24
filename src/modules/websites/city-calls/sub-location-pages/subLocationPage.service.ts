@@ -3,6 +3,7 @@ import { ActorSnapshot } from '../../../../lib/actor';
 import { ConflictError, NotFoundError, ValidationError } from '../../../../lib/errors';
 import { cleanBlogHtml } from '../blogs/blogs.service';
 import { LocationPageModel } from '../location-pages/locationPage.model';
+import { unlinkMissingAreas } from './areaLinks';
 import { SubLocationPageModel } from './subLocationPage.model';
 import { CreateSubLocationPageInput, UpdateSubLocationPageInput } from './subLocationPage.validation';
 
@@ -88,9 +89,12 @@ export async function deleteSubLocationPage(id: string) {
 // ── Website ────────────────────────────────────────────────────────────────
 const LINK_FIELDS = 'location slug title updatedAt';
 
+// "Sector 18" before "Sector 120".
+const BY_NAME = { locale: 'en', numericOrdering: true };
+
 // A location page's published areas — its "Areas we serve" links.
 export function listPublicSubLocations(parentId: Types.ObjectId) {
-  return SubLocationPageModel.find({ parentId, status: 'PUBLISHED' }).sort({ location: 1 }).select(LINK_FIELDS).lean();
+  return SubLocationPageModel.find({ parentId, status: 'PUBLISHED' }).sort({ location: 1 }).collation(BY_NAME).select(LINK_FIELDS).lean();
 }
 
 // Every published sub location page whose location page is published too,
@@ -118,8 +122,27 @@ export async function getPublicSubLocationPage(parentSlug: string, slug: string)
   if (!page) throw new NotFoundError('Sub location page not found');
   const otherAreas = await SubLocationPageModel.find({ parentId: parent._id, status: 'PUBLISHED', _id: { $ne: page._id } })
     .sort({ location: 1 })
-    .limit(60)
+    .collation(BY_NAME)
     .select(LINK_FIELDS)
     .lean();
-  return { ...page, parent, otherAreas };
+  const content = unlinkMissingAreas(page.content, parent.slug, otherAreas.map((a) => a.slug));
+  return { ...page, content, parent, otherAreas, sameArea: await listSameArea(parent, page.location) };
+}
+
+const exactly = (text: string) => ({ $regex: `^${text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' });
+
+// The same area's pages for the city's other services ("Refrigerator Service"
+// from "AC Service in Indirapuram"), as website paths.
+async function listSameArea(parent: { _id: Types.ObjectId; location: string }, area: string) {
+  const siblings = await LocationPageModel.find({ status: 'PUBLISHED', location: exactly(parent.location), _id: { $ne: parent._id } })
+    .select('slug serviceName servicePath')
+    .lean();
+  const byId = new Map(siblings.map((s) => [s._id.toString(), s]));
+  const pages = await SubLocationPageModel.find({ parentId: { $in: siblings.map((s) => s._id) }, status: 'PUBLISHED', location: exactly(area) })
+    .select('parentId slug title')
+    .lean();
+  return pages.map((p) => {
+    const sibling = byId.get(p.parentId.toString())!;
+    return { _id: p._id, title: p.title, serviceName: sibling.serviceName, servicePath: sibling.servicePath, path: `/${sibling.slug}/${p.slug}` };
+  });
 }

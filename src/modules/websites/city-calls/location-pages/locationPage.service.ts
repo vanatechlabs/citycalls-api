@@ -146,12 +146,14 @@ export async function deleteLocationPage(id: string) {
 
 // ── Website ────────────────────────────────────────────────────────────────
 const LINK_FIELDS = 'slug location serviceName servicePath pageType title updatedAt';
+// The city cards on a service page also show the page's own photo, if it has one.
+const CARD_FIELDS = `${LINK_FIELDS} menuName heroImage heroImageAlt`;
 
 // Published pages, optionally only those for one page (e.g. ?path=/services/ac-service).
 export function listPublicLocationPages(path?: string) {
   const filter: Record<string, unknown> = { status: 'PUBLISHED' };
   if (path) filter.servicePath = path.replace(/\/+$/, '') || '/';
-  return LocationPageModel.find(filter).sort({ location: 1 }).select(LINK_FIELDS).lean();
+  return LocationPageModel.find(filter).sort({ location: 1 }).select(CARD_FIELDS).lean();
 }
 
 // The page plus links for internal linking: the same page in other cities,
