@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { ActorSnapshot } from '../../../../lib/actor';
 import { ConflictError, NotFoundError, ValidationError } from '../../../../lib/errors';
+import { cityName } from '../../../../scripts/locationSeo/cities';
 import { cleanBlogHtml } from '../blogs/blogs.service';
 import { LocationPageModel } from '../location-pages/locationPage.model';
 import { unlinkMissingAreas } from './areaLinks';
@@ -97,16 +98,19 @@ export function listPublicSubLocations(parentId: Types.ObjectId) {
   return SubLocationPageModel.find({ parentId, status: 'PUBLISHED' }).sort({ location: 1 }).collation(BY_NAME).select(LINK_FIELDS).lean();
 }
 
-// Every published sub location page whose location page is published too,
-// as its website path (for the sitemap).
+// Every published sub location page whose location page is published too: its
+// website path, city and area (for the sitemap and llms.txt).
 export async function listPublishedSubLocationPaths() {
-  const parents = await LocationPageModel.find({ status: 'PUBLISHED' }).select('slug').lean();
-  const slugById = new Map(parents.map((p) => [p._id.toString(), p.slug]));
+  const parents = await LocationPageModel.find({ status: 'PUBLISHED' }).select('slug location').lean();
+  const parentById = new Map(parents.map((p) => [p._id.toString(), p]));
   const pages = await SubLocationPageModel.find({ status: 'PUBLISHED', parentId: { $in: parents.map((p) => p._id) } })
     .sort({ createdAt: 1 })
-    .select('parentId slug updatedAt')
+    .select('parentId slug location updatedAt')
     .lean();
-  return pages.map((p) => ({ path: `/${slugById.get(p.parentId.toString())}/${p.slug}`, updatedAt: p.updatedAt }));
+  return pages.map((page) => {
+    const parent = parentById.get(page.parentId.toString())!;
+    return { path: `/${parent.slug}/${page.slug}`, city: cityName(parent.location), area: page.location, updatedAt: page.updatedAt };
+  });
 }
 
 // citycalls.in/<parentSlug>/<slug>: the page, its location page (service,

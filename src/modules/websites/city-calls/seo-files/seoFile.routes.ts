@@ -5,6 +5,7 @@ import { NotFoundError } from '../../../../lib/errors';
 import { authMiddleware } from '../../../../middleware/auth.middleware';
 import { requirePermission, ScopedRequest } from '../../../../middleware/permission.middleware';
 import { validate } from '../../../../middleware/validate.middleware';
+import { getLlmsTxt, LLMS_FILE } from './llmsTxt';
 import { SeoFileModel } from './seoFile.model';
 import { extensionOf, saveSeoFileSchema, SEO_FILE_TYPES, seoFileNameParamSchema } from './seoFile.validation';
 
@@ -12,7 +13,8 @@ import { extensionOf, saveSeoFileSchema, SEO_FILE_TYPES, seoFileNameParamSchema 
 const router = Router();
 const basePath = '/websites/city-calls/seo-files';
 
-// Website: the raw file, served by citycalls.in at /<name>.
+// Website: the raw file, served by citycalls.in at /<name>. llms.txt is made
+// from the live data unless one has been uploaded.
 router.get(
   '/public/websites/city-calls/seo-files/:name',
   validate(seoFileNameParamSchema, 'params'),
@@ -20,14 +22,15 @@ router.get(
     try {
       const name = req.params.name as string;
       const file = await SeoFileModel.findOne({ name }).select('content').lean();
-      if (!file) throw new NotFoundError('File not found');
+      const content = file?.content ?? (name === LLMS_FILE ? await getLlmsTxt() : null);
+      if (!content) throw new NotFoundError('File not found');
       res
         .status(200)
         .set('Content-Type', SEO_FILE_TYPES[extensionOf(name)])
         .set('X-Content-Type-Options', 'nosniff')
         // Uploaded HTML runs on the site's own domain: no scripts, no same-origin access.
         .set('Content-Security-Policy', 'sandbox')
-        .send(file.content);
+        .send(content);
     } catch (error) {
       next(error);
     }

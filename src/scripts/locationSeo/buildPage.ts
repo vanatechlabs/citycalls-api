@@ -4,9 +4,9 @@ import type { ServiceCopy } from './services';
 // Builds the text and SEO of a seeded location page (a city) or sub location
 // page (an area of a city). Prices, warranty and payment terms repeat what the
 // website already says — change them there first.
-const PHONE = '+91 74288 08884';
-const VISIT_CHARGE = '₹299';
-const WARRANTY_DAYS = 90;
+export const PHONE = '+91 74288 08884';
+export const VISIT_CHARGE = '₹299';
+export const WARRANTY_DAYS = 90;
 
 const META_TITLE_MAX = 60;
 const META_DESCRIPTION_MAX = 160;

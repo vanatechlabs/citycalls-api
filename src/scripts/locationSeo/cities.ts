@@ -40,3 +40,14 @@ export const CITIES: (City & { match: RegExp })[] = [
 // Any city: its own text, or a general one.
 export const cityText = (name: string): City =>
   CITIES.find((city) => city.name.toLowerCase() === name.trim().toLowerCase()) ?? { name, intro: '', areas: [] };
+
+// One name for a city, however it is spelt in admin ("Gaziabad", "Delhi").
+export const cityName = (text: string) => CITIES.find((city) => city.match.test(text))?.name ?? text.trim();
+
+// Misspelt cities put right in a page's text, but not in web addresses.
+const TYPOS: [RegExp, string][] = [
+  [/(?<![-/\w])gaziabad\b(?!-)/gi, 'Ghaziabad'],
+  [/(?<![-/\w])delh\b(?!-)/gi, 'Delhi'],
+];
+export const correctCityTypos = (text: string) =>
+  TYPOS.reduce((fixed, [typo, city]) => fixed.replace(typo, (word) => (word === word.toLowerCase() ? city.toLowerCase() : city)), text);

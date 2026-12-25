@@ -20,6 +20,8 @@
     "seed:location-pages:live": "node dist/scripts/seedLocationPages.js",
     "seed:sub-location-pages": "ts-node-dev --transpile-only src/scripts/seedSubLocationPages.ts",
     "seed:sub-location-pages:live": "node dist/scripts/seedSubLocationPages.js",
+    "seo:refresh": "ts-node-dev --transpile-only src/scripts/refreshSeo.ts",
+    "seo:refresh:live": "node dist/scripts/refreshSeo.js",
     "seed:delhi-ghaziabad-coverage": "ts-node-dev --transpile-only scripts/seedDelhiGhaziabadCoverage.ts",
     "grant:customer-app-lookup-permissions": "ts-node-dev --transpile-only scripts/grantCustomerAppLookupPermissions.ts",
     "migrate:registrations": "ts-node-dev --transpile-only scripts/migrateRegistrationStatuses.ts"

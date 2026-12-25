@@ -9,9 +9,12 @@ import { SeoMetaModel, SeoMetaStatus } from './seoMeta.model';
 // Navbar List below, so a new navlink is SEO-able as soon as it's added.
 export const STATIC_WEBSITE_PAGES = [
   { path: '/', name: 'Home' },
+  { path: '/services', name: 'All Services' },
   { path: '/about', name: 'About Us' },
   { path: '/blogs', name: 'Blogs' },
   { path: '/contact', name: 'Contact Us' },
+  { path: '/privacy', name: 'Privacy Policy' },
+  { path: '/terms', name: 'Terms & Conditions' },
 ];
 
 export interface SeoPageOption {
