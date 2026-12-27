@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { ConflictError, NotFoundError } from '../../../lib/errors';
 import { IStorefrontTheme, StorefrontConfigModel, StorefrontThemeModel, STORE_THEME_COLOR_KEYS } from './storefront.model';
 
-type ThemeInput = Partial<Pick<IStorefrontTheme, 'key' | 'name' | 'base' | 'header' | 'colors' | 'eyebrow' | 'effects' | 'festive' | 'isDefault' | 'active' | 'priority'>> & {
+type ThemeInput = Partial<Pick<IStorefrontTheme, 'key' | 'name' | 'base' | 'header' | 'colors' | 'eyebrow' | 'effects' | 'items' | 'festive' | 'isDefault' | 'active' | 'priority'>> & {
   startsAt?: Date | null;
   endsAt?: Date | null;
 };
@@ -143,6 +143,7 @@ function themeJson(theme: IStorefrontTheme) {
     ...colors,
     eyebrow: theme.eyebrow ?? null,
     effects: theme.effects ?? [],
+    items: theme.items ?? [],
     festive: theme.festive,
     ...(theme.startsAt ? { startsAt: theme.startsAt.toISOString() } : {}),
     ...(theme.endsAt ? { endsAt: theme.endsAt.toISOString() } : {}),

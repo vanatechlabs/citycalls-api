@@ -27,6 +27,17 @@ export interface RegistrationActor {
   name: string;
 }
 
+// Who looks after a call: an office user, or a branch / sub-branch. The name is
+// copied in so old calls still read correctly after a rename.
+export const CALL_OWNER_TYPES = ['STAFF', 'BRANCH', 'SUB_BRANCH'] as const;
+export type CallOwnerType = (typeof CALL_OWNER_TYPES)[number];
+
+export interface CallOwner {
+  type: CallOwnerType;
+  refId: Types.ObjectId;
+  name: string;
+}
+
 export interface StageNote {
   note: string;
   by: RegistrationActor;
@@ -135,8 +146,10 @@ export interface IRegistration extends Document {
   // the new-registration popup. Admin-created ones start read.
   viewedAt?: Date;
   viewedBy?: RegistrationActor;
-  // Website bookings: the "service request received" WhatsApp to the customer.
+  // The "service request received" WhatsApp to the customer.
   whatsapp?: { status: 'SENT' | 'FAILED' | 'SKIPPED'; at: Date; error?: string };
+  // "Call Owner" — set in admin only, never by the website booking form.
+  callOwner?: CallOwner;
   createdBy?: RegistrationActor;
   // Last person to change anything (edit or status move) — "Updated By".
   updatedBy?: RegistrationActor;
@@ -248,6 +261,16 @@ const registrationSchema = new Schema<IRegistration>(
         { _id: false }
       ),
     },
+    callOwner: {
+      type: new Schema<CallOwner>(
+        {
+          type: { type: String, enum: CALL_OWNER_TYPES, required: true },
+          refId: { type: Schema.Types.ObjectId, required: true },
+          name: { type: String, required: true, trim: true, maxlength: 120 },
+        },
+        { _id: false }
+      ),
+    },
     createdBy: { type: actorSchema },
     updatedBy: { type: actorSchema },
   },
@@ -257,6 +280,7 @@ const registrationSchema = new Schema<IRegistration>(
 registrationSchema.index({ status: 1, createdAt: -1 });
 registrationSchema.index({ phone: 1 });
 registrationSchema.index({ viewedAt: 1, createdAt: -1 });
+registrationSchema.index({ 'callOwner.refId': 1, createdAt: -1 });
 registrationSchema.index({ serviceCategory: 1, serviceName: 1, createdAt: -1 });
 
 export const RegistrationModel = model<IRegistration>('Registration', registrationSchema, 'registrations');

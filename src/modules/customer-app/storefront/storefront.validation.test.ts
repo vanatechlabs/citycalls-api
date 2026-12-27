@@ -1,5 +1,5 @@
-import { createThemeSchema } from './storefront.validation';
-import { STORE_EFFECTS, STORE_THEME_BASES } from './storefront.model';
+import { createThemeSchema, updateThemeSchema } from './storefront.validation';
+import { MAX_THEME_ITEMS, STORE_EFFECTS, STORE_THEME_BASES } from './storefront.model';
 
 // The festival calendar in admin (storefrontPresets.ts) schedules these looks
 // straight from its presets, and the app draws every effect
@@ -35,5 +35,21 @@ describe('festival themes', () => {
   it('lists 13 festivals besides the three everyday looks', () => {
     expect(STORE_THEME_BASES.filter((base) => !['classic', 'clappro', 'higlow'].includes(base))).toHaveLength(13);
     expect(STORE_EFFECTS).toHaveLength(16);
+  });
+
+  it('takes 3D items and characters, built-in or uploaded, and fills in the rest', () => {
+    const withItems = (items: unknown[]) => createThemeSchema.safeParse({ key: 'diwali-2027', name: 'Diwali 2027', base: 'diwali', items });
+    const saved = withItems([
+      { image: 'assets/images/logo.png' },
+      { image: 'https://res.cloudinary.com/demo/hero.gif', spot: 'corner', motion: 'spin', size: 'lg' },
+      { image: '/uploads/x/hero.webp', spot: 'header' },
+    ]);
+    expect(saved.success).toBe(true);
+    expect(saved.data?.items[0]).toEqual({ image: 'assets/images/logo.png', spot: 'stage', motion: 'float', size: 'md' });
+    expect(withItems([{ image: 'javascript:alert(1)' }]).success).toBe(false);
+    expect(withItems([{ image: 'assets/images/logo.png', motion: 'explode' }]).success).toBe(false);
+    expect(withItems(Array.from({ length: MAX_THEME_ITEMS + 1 }, () => ({ image: 'assets/images/logo.png' }))).success).toBe(false);
+    // A partial save (e.g. "make everyday") must not wipe the items.
+    expect(updateThemeSchema.parse({ isDefault: true })).toEqual({ isDefault: true });
   });
 });

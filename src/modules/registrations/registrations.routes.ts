@@ -1,11 +1,14 @@
-import { Router } from 'express';
+import { NextFunction, Response, Router } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { requirePermission } from '../../middleware/permission.middleware';
+import { requirePermission, ScopedRequest } from '../../middleware/permission.middleware';
 import { validate } from '../../middleware/validate.middleware';
 import { publicBookingRateLimit } from '../../middleware/rateLimit.middleware';
+import { ForbiddenError } from '../../lib/errors';
 import * as controller from './registrations.controller';
 import {
+  bulkCallOwnerSchema,
   bulkDeleteRegistrationsSchema,
+  bulkTransitionRegistrationsSchema,
   markRegistrationsViewedSchema,
   registrationStatsQuerySchema,
   createRegistrationSchema,
@@ -17,6 +20,16 @@ import {
 
 const router = Router();
 const basePath = '/registrations';
+
+// Calls are business records: they are closed or cancelled, not deleted. The
+// admin panel has no delete button; only Super Admin can still do it here.
+function requireSuperAdminToDelete(req: ScopedRequest, _res: Response, next: NextFunction): void {
+  if (req.user?.role !== 'SUPER_ADMIN') {
+    next(new ForbiddenError('Only Super Admin can delete calls'));
+    return;
+  }
+  next();
+}
 
 router.get(
   basePath,
@@ -60,10 +73,31 @@ router.get(
   validate(registrationStatsQuerySchema, 'query'),
   controller.getRegistrationStatsHandler
 );
+router.get(
+  `${basePath}/owners`,
+  authMiddleware,
+  requirePermission('customers', 'view'),
+  controller.listCallOwnersHandler
+);
+router.post(
+  `${basePath}/bulk-transition`,
+  authMiddleware,
+  requirePermission('customers', 'edit'),
+  validate(bulkTransitionRegistrationsSchema),
+  controller.bulkTransitionRegistrationsHandler
+);
+router.post(
+  `${basePath}/bulk-owner`,
+  authMiddleware,
+  requirePermission('customers', 'edit'),
+  validate(bulkCallOwnerSchema),
+  controller.bulkCallOwnerHandler
+);
 router.post(
   `${basePath}/bulk-delete`,
   authMiddleware,
   requirePermission('customers', 'edit'),
+  requireSuperAdminToDelete,
   validate(bulkDeleteRegistrationsSchema),
   controller.bulkDeleteRegistrationsHandler
 );
@@ -98,6 +132,7 @@ router.delete(
   `${basePath}/:id`,
   authMiddleware,
   requirePermission('customers', 'edit'),
+  requireSuperAdminToDelete,
   controller.deleteRegistrationHandler
 );
 

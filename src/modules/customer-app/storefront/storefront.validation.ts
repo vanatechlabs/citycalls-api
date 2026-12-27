@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { STORE_EFFECTS, STORE_THEME_BASES, STORE_THEME_COLOR_KEYS } from './storefront.model';
+import { MAX_THEME_ITEMS, STORE_EFFECTS, STORE_ITEM_MOTIONS, STORE_ITEM_SIZES, STORE_ITEM_SPOTS, STORE_THEME_BASES, STORE_THEME_COLOR_KEYS } from './storefront.model';
 
 const hex = z.string().trim().regex(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/, 'Use a colour like #1A2B3C');
 const text = (max: number) => z.string().trim().max(max);
@@ -75,6 +75,13 @@ export const updateStorefrontConfigSchema = z
 
 const colorsSchema = z.object(Object.fromEntries(STORE_THEME_COLOR_KEYS.map((key) => [key, hex.optional()])) as Record<(typeof STORE_THEME_COLOR_KEYS)[number], z.ZodOptional<typeof hex>>);
 
+const themeItemSchema = z.object({
+  image: imageRef,
+  spot: z.enum(STORE_ITEM_SPOTS).default('stage'),
+  motion: z.enum(STORE_ITEM_MOTIONS).default('float'),
+  size: z.enum(STORE_ITEM_SIZES).default('md'),
+});
+
 const themeFields = {
   key: slug,
   name: text(60).min(2),
@@ -83,6 +90,7 @@ const themeFields = {
   colors: colorsSchema.default({}),
   eyebrow: text(60).optional(),
   effects: z.array(z.enum(STORE_EFFECTS)).max(STORE_EFFECTS.length).default([]),
+  items: z.array(themeItemSchema).max(MAX_THEME_ITEMS, `At most ${MAX_THEME_ITEMS} items`).default([]),
   festive: z.boolean().default(false),
   isDefault: z.boolean().default(false),
   active: z.boolean().default(true),
@@ -103,8 +111,11 @@ export const createThemeSchema = z
   .refine(scheduleIsValid, scheduleMessage)
   .refine((theme) => !(theme.isDefault && theme.startsAt), defaultMessage);
 
+
+const withoutDefault = (schema: z.ZodTypeAny) => (schema instanceof z.ZodDefault ? (schema.unwrap() as z.ZodTypeAny) : schema);
+
 export const updateThemeSchema = z
-  .object(Object.fromEntries(Object.entries(themeFields).map(([key, schema]) => [key, (schema as z.ZodTypeAny).optional()])) as { [K in keyof typeof themeFields]: z.ZodOptional<(typeof themeFields)[K]> })
+  .object(Object.fromEntries(Object.entries(themeFields).map(([key, schema]) => [key, withoutDefault(schema).optional()])) as { [K in keyof typeof themeFields]: z.ZodOptional<(typeof themeFields)[K]> })
   .refine(scheduleIsValid, scheduleMessage)
   .refine((theme) => !(theme.isDefault && theme.startsAt), defaultMessage);
 

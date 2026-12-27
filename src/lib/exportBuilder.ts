@@ -1,5 +1,3 @@
-import * as XLSX from 'xlsx';
-
 // Shared by every entity in the export registry (src/modules/import-export) —
 // deliberately generic rather than hand-flattened per entity: nested arrays
 // (Customer.addresses, Lead.notes, etc.) round-trip as compact JSON in a
@@ -49,24 +47,9 @@ export function buildCsv(header: string[], rows: string[][]): string {
   return lines.join('\r\n');
 }
 
-export function buildXlsx(header: string[], rows: string[][]): Buffer {
-  const worksheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Sheet1');
-  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
-}
-
-// Import intentionally does NOT use XLSX.read/sheet_to_json — the installed
-// `xlsx` package (SheetJS, pinned to 0.18.5, the last version published to
-// the public npm registry) has two unpatched high-severity advisories in
-// its parsing path (GHSA-4r6h-8v6p-xvw6 prototype pollution, GHSA-5pgg-2g8v-p4x9
-// ReDoS), and import is exactly "parse a file an authenticated-but-arbitrary
-// user uploaded" — the highest-risk place to exercise a vulnerable parser.
-// XLSX.write (buildXlsx above) is fine to keep: we generate that file
-// ourselves from trusted internal data, never parse untrusted input with it.
-// So: export supports csv|xlsx, import supports CSV only, hand-parsed here
-// with no third-party dependency. Revisit if/when SheetJS ships a patched
-// release, or before a real customer-facing deployment (Phase 11 security review).
+// Import is CSV only, parsed by hand here: "parse a file some logged-in user
+// uploaded" is the riskiest place to run a spreadsheet library. Excel files
+// are only ever written (lib/xlsxBuilder.ts), from our own data.
 function parseCsvLine(line: string): string[] {
   const cells: string[] = [];
   let current = '';

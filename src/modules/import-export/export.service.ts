@@ -1,5 +1,6 @@
 import { EXPORT_REGISTRY, ExportEntity } from './exportRegistry';
-import { buildCsv, buildXlsx, toRows } from '../../lib/exportBuilder';
+import { buildCsv, toRows } from '../../lib/exportBuilder';
+import { buildXlsx } from '../../lib/xlsxBuilder';
 import { NotFoundError, ValidationError, ConflictError } from '../../lib/errors';
 import { DataScope } from '../users/users.types';
 import { AccessTokenPayload } from '../../lib/jwt';
@@ -19,6 +20,10 @@ export interface ExportResult {
   contentType: string;
   body: string | Buffer;
 }
+
+// "serviceRequests" / "service-requests" → "Service Requests".
+const titleFor = (entity: string) =>
+  entity.replace(/([a-z])([A-Z])/g, '$1 $2').split(/[-_\s]+/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 
 export async function exportEntity(
   entity: string,
@@ -60,6 +65,6 @@ export async function exportEntity(
   return {
     filename: `${entity}_${timestamp}.xlsx`,
     contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    body: buildXlsx(selectedColumns, rows),
+    body: await buildXlsx(selectedColumns, rows, { title: titleFor(entity) }),
   };
 }

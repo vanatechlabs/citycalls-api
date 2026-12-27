@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ISSUE_FREQUENCIES, REGISTRATION_SOURCES, REGISTRATION_STATUSES } from './registration.model';
+import { CALL_OWNER_TYPES, ISSUE_FREQUENCIES, REGISTRATION_SOURCES, REGISTRATION_STATUSES } from './registration.model';
 
 const optionalText = (max: number) => z.string().trim().max(max).optional();
 const phoneSchema = z.string().trim().regex(/^\d{10}$/, 'Phone number must be 10 digits');
@@ -48,7 +48,17 @@ const registrationFields = {
   }).strict()).max(10).optional(),
 };
 
-export const createRegistrationSchema = z.object(registrationFields).strict();
+// Admin only (the website form can't set it). The name is looked up by the
+// service; null clears the owner.
+const callOwnerSchema = z.object({
+  type: z.enum(CALL_OWNER_TYPES),
+  refId: objectIdSchema,
+}).strict();
+
+export const createRegistrationSchema = z.object({
+  ...registrationFields,
+  callOwner: callOwnerSchema.nullable().optional(),
+}).strict();
 
 // Website booking form (no login). The service is named by its page slug and
 // resolved server-side against Navbar List; photos need an authenticated
@@ -68,18 +78,25 @@ export const publicCreateRegistrationSchema = z.object(registrationFields)
 // not editable here; it only moves through the transition endpoint.
 export const updateRegistrationSchema = z.object(registrationFields).partial().extend({
   photos: z.array(photoSchema).max(5).optional(),
+  callOwner: callOwnerSchema.nullable().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, {
   message: 'At least one field must be supplied',
 });
 
 // Moves a call to another status (which moves are allowed depends on its
 // current status — checked by the service). Always with a note.
-export const transitionRegistrationSchema = z.object({
+const transitionFields = {
   status: z.enum(['ACTIVE', 'PENDING', 'REOPENED', 'CLOSED', 'CANCELLED']),
   note: z.string().trim().min(1, 'Please write a note').max(1000),
   // With PENDING: "Pending Parts" (waiting for a spare part).
   partPending: z.boolean().optional(),
-}).strict();
+};
+export const transitionRegistrationSchema = z.object(transitionFields).strict();
+
+// Many calls at once from the list (Select All → one click).
+const bulkIds = z.array(objectIdSchema).min(1, 'Select at least one call').max(200);
+export const bulkTransitionRegistrationsSchema = z.object({ ids: bulkIds, ...transitionFields }).strict();
+export const bulkCallOwnerSchema = z.object({ ids: bulkIds, callOwner: callOwnerSchema.nullable() }).strict();
 
 // YYYY-MM-DD, read as an India (IST) calendar day by the service.
 const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD');
@@ -95,6 +112,8 @@ const registrationFilterFields = {
   // CITY_CALLS = everything except Help Now and HiGlow; HELP_NOW / HIGLOW = only that site's.
   website: z.enum(['CITY_CALLS', 'HELP_NOW', 'HIGLOW']).optional(),
   serviceId: objectIdSchema.optional(),
+  // Call Owner: a user / branch / sub-branch id, or "none" for calls without one.
+  ownerId: z.union([objectIdSchema, z.literal('none')]).optional(),
   from: dayString.optional(),
   to: dayString.optional(),
 };
@@ -117,6 +136,4 @@ export const markRegistrationsViewedSchema = z.object({
   ids: z.array(objectIdSchema).min(1).max(200),
 }).strict();
 
-export const bulkDeleteRegistrationsSchema = z.object({
-  ids: z.array(objectIdSchema).min(1).max(200),
-}).strict();
+export const bulkDeleteRegistrationsSchema = z.object({ ids: bulkIds }).strict();

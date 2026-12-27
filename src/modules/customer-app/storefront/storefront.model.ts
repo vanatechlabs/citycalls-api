@@ -13,6 +13,24 @@ export const STORE_THEME_BASES = [
   'christmas', 'newyear', 'sankranti', 'republicday', 'holi', 'eid', 'independenceday', 'rakhi', 'janmashtami', 'ganesh', 'onam', 'navratri', 'diwali',
 ] as const;
 
+// Festival items: pictures the admin uploads (a character, a 3D object: PNG,
+// moving WebP / GIF) placed on the home header.
+//   stage  — standing in a row under the banner
+//   header — small copies floating behind the greeting
+//   corner — one sticker floating above the bottom bar
+export const STORE_ITEM_SPOTS = ['stage', 'header', 'corner'] as const;
+export const STORE_ITEM_MOTIONS = ['still', 'float', 'bounce', 'swing', 'spin', 'pulse', 'walk'] as const;
+export const STORE_ITEM_SIZES = ['sm', 'md', 'lg'] as const;
+export const MAX_THEME_ITEMS = 8;
+
+export interface StoreThemeItem {
+  /** The uploaded picture's URL. */
+  image: string;
+  spot: (typeof STORE_ITEM_SPOTS)[number];
+  motion: (typeof STORE_ITEM_MOTIONS)[number];
+  size: (typeof STORE_ITEM_SIZES)[number];
+}
+
 export const STORE_THEME_COLOR_KEYS = [
   'onHeader', 'accent', 'onAccent', 'surface', 'onSurface', 'tag', 'onTag',
   'panel', 'panelBorder', 'panelTitle', 'page', 'pinnedBar',
@@ -33,6 +51,7 @@ export interface IStorefrontTheme extends Document {
   colors: Partial<Record<StoreThemeColorKey, string>>;
   eyebrow?: string;
   effects: StoreEffect[];
+  items: StoreThemeItem[];
   festive: boolean;
   isDefault: boolean;
   active: boolean;
@@ -56,6 +75,20 @@ const themeSchema = new Schema<IStorefrontTheme>(
     colors: new Schema(Object.fromEntries(STORE_THEME_COLOR_KEYS.map((key) => [key, hex])), { _id: false }),
     eyebrow: { type: String, trim: true, maxlength: 60 },
     effects: { type: [{ type: String, enum: STORE_EFFECTS }], default: [] },
+    items: {
+      type: [
+        new Schema<StoreThemeItem>(
+          {
+            image: { type: String, required: true, trim: true, maxlength: 500 },
+            spot: { type: String, enum: STORE_ITEM_SPOTS, default: 'stage' },
+            motion: { type: String, enum: STORE_ITEM_MOTIONS, default: 'float' },
+            size: { type: String, enum: STORE_ITEM_SIZES, default: 'md' },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
     festive: { type: Boolean, default: false },
     isDefault: { type: Boolean, default: false },
     active: { type: Boolean, default: true },

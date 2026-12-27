@@ -1,12 +1,13 @@
 import { Types } from 'mongoose';
 import { env } from '../../config/env';
-import { ConflictError, InvalidTransitionError, NotFoundError } from '../../lib/errors';
+import { AppError, ConflictError, InvalidTransitionError, NotFoundError } from '../../lib/errors';
 import { isWhatsAppEnabled, sendWhatsApp } from '../../lib/whatsappAdapter';
 import { NavbarMenuModel } from '../websites/city-calls/navbar/navbarMenu.model';
 import { NavbarServiceModel } from '../websites/city-calls/navbar/navbarService.model';
+import { BranchModel, SubBranchModel } from '../organization/organization.model';
 import { UserModel } from '../users/users.model';
 import {
-  REGISTRATION_STATUSES, REGISTRATION_TRANSITIONS, RegistrationActor, RegistrationModel,
+  CallOwner, CallOwnerType, REGISTRATION_STATUSES, REGISTRATION_TRANSITIONS, RegistrationActor, RegistrationModel,
   RegistrationSource, RegistrationStatus,
 } from './registration.model';
 import { nextRegistrationNo } from './registrationNumber';
@@ -45,8 +46,62 @@ async function insertRegistration(data: Record<string, unknown>, source: Registr
   }
 }
 
+// "Add New Call" in admin: the customer gets the same "service request
+// received" WhatsApp as a website booking.
 export async function createRegistration(data: Record<string, unknown>, actor: RegistrationActor) {
-  return insertRegistration(data, 'ADMIN', actor);
+  const { callOwner, ...rest } = data as Record<string, unknown> & { callOwner?: CallOwnerInput | null };
+  const owner = callOwner ? await resolveCallOwner(callOwner) : undefined;
+  const registration = await insertRegistration({ ...rest, ...(owner && { callOwner: owner }) }, 'ADMIN', actor);
+  notifyBookingReceived(registration, 'admin-add-call');
+  return registration;
+}
+
+// ── Call Owner ─────────────────────────────────────────────────────────────
+interface CallOwnerInput {
+  type: CallOwnerType;
+  refId: string;
+}
+
+// People who don't sit in the office: not offered as a call's owner.
+const NON_OFFICE_ROLES = ['TECHNICIAN', 'VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_TECHNICIAN', 'OUTSOURCED_PARTNER', 'CUSTOMER', 'BUSINESS_CUSTOMER'];
+
+// Everyone and every branch a call can be given to. Served from here (not
+// /users and /branches) because call staff may not have access to those.
+export async function listCallOwners() {
+  const [staff, branches, subBranches] = await Promise.all([
+    UserModel.find({ status: 'ACTIVE', role: { $nin: NON_OFFICE_ROLES } }).select('name role').sort({ name: 1 }).lean(),
+    BranchModel.find({ active: true }).select('name').sort({ name: 1 }).lean(),
+    SubBranchModel.find({ active: true }).select('name branchId').sort({ name: 1 }).lean(),
+  ]);
+  const branchName = new Map(branches.map((b) => [b._id.toString(), b.name]));
+  return {
+    staff: staff.map((u) => ({ refId: u._id.toString(), name: u.name, role: u.role as string })),
+    branches: branches.map((b) => ({ refId: b._id.toString(), name: b.name })),
+    subBranches: subBranches.map((s) => ({ refId: s._id.toString(), name: s.name, branch: branchName.get(s.branchId.toString()) })),
+  };
+}
+
+async function resolveCallOwner({ type, refId }: CallOwnerInput): Promise<CallOwner> {
+  const found = type === 'STAFF'
+    ? await UserModel.findOne({ _id: refId, status: 'ACTIVE', role: { $nin: NON_OFFICE_ROLES } }).select('name').lean()
+    : type === 'BRANCH'
+      ? await BranchModel.findOne({ _id: refId, active: true }).select('name').lean()
+      : await SubBranchModel.findOne({ _id: refId, active: true }).select('name').lean();
+  if (!found) {
+    const message = 'This call owner is no longer available — pick another one';
+    throw new AppError(422, message, [{ field: 'callOwner', code: 'INVALID_CALL_OWNER', message }]);
+  }
+  return { type, refId: new Types.ObjectId(refId), name: found.name };
+}
+
+/** Gives many calls to one owner (null clears it). */
+export async function bulkSetCallOwner(ids: string[], callOwner: CallOwnerInput | null, actor: RegistrationActor) {
+  const owner = callOwner ? await resolveCallOwner(callOwner) : null;
+  const result = await RegistrationModel.updateMany(
+    { _id: { $in: ids } },
+    owner ? { $set: { callOwner: owner, updatedBy: actor } } : { $set: { updatedBy: actor }, $unset: { callOwner: 1 } }
+  );
+  return { updated: result.matchedCount, callOwner: owner };
 }
 
 const WEBSITE_ACTOR: RegistrationActor = { name: 'Website' };
@@ -143,14 +198,21 @@ export const updateHiGlowRegistration = (id: string, data: Record<string, unknow
   updateSiteRegistration(HIGLOW_SERVICE_CATEGORY, id, data);
 export const setHiGlowPayment = (id: string, patch: SitePaymentPatch) => setSitePayment(HIGLOW_SERVICE_CATEGORY, id, patch);
 
-function confirmWebsiteBooking(registration: Awaited<ReturnType<typeof insertRegistration>>) {
-  // Runs in the background — the booking never waits on WhatsApp.
+type SavedRegistration = Awaited<ReturnType<typeof insertRegistration>>;
+
+// Runs in the background — saving the call never waits on WhatsApp.
+function notifyBookingReceived(registration: SavedRegistration, source: string) {
   void sendBookingWhatsApp(registration._id.toString(), {
     phone: registration.phone,
     name: registration.fullName,
     registrationNo: registration.registrationNo,
     params: serviceBookingWhatsAppParams(registration),
+    source,
   });
+}
+
+function confirmWebsiteBooking(registration: SavedRegistration) {
+  notifyBookingReceived(registration, 'website-service-booking');
   // Only what the customer needs to see on the thank-you screen.
   return { registrationNo: registration.registrationNo, serviceName: registration.serviceName };
 }
@@ -188,7 +250,7 @@ export function serviceBookingWhatsAppParams(input: {
 // header image) and saves the result on the registration. Never throws.
 async function sendBookingWhatsApp(
   registrationId: string,
-  input: { phone: string; name: string; registrationNo: string; params: string[] }
+  input: { phone: string; name: string; registrationNo: string; params: string[]; source: string }
 ) {
   let whatsapp: { status: 'SENT' | 'FAILED' | 'SKIPPED'; at: Date; error?: string };
   if (!isWhatsAppEnabled()) {
@@ -200,7 +262,7 @@ async function sendBookingWhatsApp(
         campaignName: env.aisensy.serviceBookingCampaign,
         userName: input.name,
         variables: input.params,
-        source: 'website-service-booking',
+        source: input.source,
         media: { url: env.aisensy.serviceBookingMediaUrl, filename: 'citycalls.jpg' },
       });
       whatsapp = { status: 'SENT', at: new Date() };
@@ -301,6 +363,7 @@ interface RegistrationFilterParams {
   serviceGroup?: string;
   website?: 'CITY_CALLS' | 'HELP_NOW' | 'HIGLOW';
   serviceId?: string;
+  ownerId?: string;
   from?: string;
   to?: string;
 }
@@ -339,6 +402,8 @@ function buildFilter(params: RegistrationFilterParams) {
   if (params.serviceGroup) filter.serviceGroup = params.serviceGroup;
   // Cast explicitly — this filter also feeds aggregate(), which doesn't cast.
   if (params.serviceId) filter.serviceId = new Types.ObjectId(params.serviceId);
+  if (params.ownerId === 'none') filter.callOwner = { $exists: false };
+  else if (params.ownerId) filter['callOwner.refId'] = new Types.ObjectId(params.ownerId);
   if (params.from || params.to) {
     const createdAt: Record<string, Date> = {};
     if (params.from) createdAt.$gte = istDayStart(params.from);
@@ -442,10 +507,19 @@ export async function getRegistration(id: string) {
 const CONTACT_FIELDS = ['fullName', 'phone', 'email', 'altPhone', 'address', 'city', 'state', 'pincode'];
 
 export async function updateRegistration(id: string, data: Record<string, unknown>, actor: RegistrationActor) {
-  const registration = await RegistrationModel.findByIdAndUpdate(id, { ...data, updatedBy: actor }, {
-    new: true,
-    runValidators: true,
-  });
+  const { callOwner, ...rest } = data as Record<string, unknown> & { callOwner?: CallOwnerInput | null };
+  const set: Record<string, unknown> = { ...rest, updatedBy: actor };
+  if (callOwner) {
+    // An owner that has since left can stay on the call; only a new pick is checked.
+    const current = await RegistrationModel.findById(id).select('callOwner').lean();
+    const unchanged = current?.callOwner?.type === callOwner.type && String(current.callOwner.refId) === callOwner.refId;
+    if (!unchanged) set.callOwner = await resolveCallOwner(callOwner);
+  }
+  const registration = await RegistrationModel.findByIdAndUpdate(
+    id,
+    { $set: set, ...(callOwner === null && { $unset: { callOwner: 1 } }) },
+    { new: true, runValidators: true }
+  );
   if (!registration) throw new NotFoundError('Registration not found');
   // Corrected name / mobile / address → the customer profile follows.
   if (CONTACT_FIELDS.some((field) => field in data)) await syncCustomerSafely(contactFromRegistration(registration));
@@ -482,6 +556,35 @@ export async function transitionRegistration(
   registration.statusHistory.push({ from, to, ...(part && { partPending: true }), note, by: actor, at: now });
   registration.updatedBy = actor;
   return registration.save();
+}
+
+/**
+ * Moves many calls at once, each with the same note and through the same
+ * rules as a single move. A call that can't make the move is skipped and
+ * reported; the others still go through.
+ */
+export async function bulkTransitionRegistrations(
+  ids: string[],
+  to: RegistrationStatus,
+  note: string,
+  actor: RegistrationActor,
+  partPending = false,
+) {
+  const unique = [...new Set(ids)];
+  const known = await RegistrationModel.find({ _id: { $in: unique } }).select('registrationNo').lean();
+  const numberById = new Map(known.map((r) => [r._id.toString(), r.registrationNo]));
+  const failed: { id: string; registrationNo: string; message: string }[] = [];
+  let moved = 0;
+  for (const id of unique) {
+    try {
+      await transitionRegistration(id, to, note, actor, partPending);
+      moved += 1;
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      failed.push({ id, registrationNo: numberById.get(id) ?? 'Deleted call', message: error.message });
+    }
+  }
+  return { moved, failed };
 }
 
 export async function deleteRegistration(id: string) {

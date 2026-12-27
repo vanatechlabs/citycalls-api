@@ -6,7 +6,7 @@ import { HELP_NOW_SERVICE_CATEGORY, HIGLOW_SERVICE_CATEGORY, transitionRegistrat
 import { HelpNowQuickBookingModel } from '../websites/help-now/quick-bookings/helpNowQuickBooking.model';
 import { ActorSnapshot } from '../../lib/actor';
 import { ConflictError, NotFoundError } from '../../lib/errors';
-import { buildXlsx } from '../../lib/exportBuilder';
+import { buildXlsx, indiaExcelDate, XlsxColumn } from '../../lib/xlsxBuilder';
 import { CityCallsCustomerModel, ICityCallsCustomer } from './customerProfile.model';
 import {
   contactFromCallEnquiry, contactFromRegistration, contactFromWebsiteEnquiry, normalizePhone, recordCustomerContact,
@@ -467,20 +467,25 @@ const STATUS_LABELS: Record<CustomerStatus, string> = {
 };
 const KIND_LABELS: Record<CustomerKind, string> = { NEW: 'New / Enquiry only', FIRST_TIME: 'First-time', REPEAT: 'Repeat', LOYAL: 'Loyal' };
 
-const indiaDateTime = (date?: Date | string) =>
-  date
-    ? new Intl.DateTimeFormat('en-IN', { timeZone: TIME_ZONE, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(date))
-    : '';
+// Same colours as the status and type badges in the admin list.
+const STATUS_COLORS: Record<string, [string, string]> = {
+  New: ['E0F2FE', '0369A1'], 'New Enquiry': ['EDE9FE', '6D28D9'], Active: ['DCFCE7', '15803D'], Pending: ['FEF3C7', 'B45309'],
+  'Pending Parts': ['FFEDD5', 'C2410C'], Reopened: ['F3E8FF', '7E22CE'], Closed: ['E2E8F0', '334155'], Cancelled: ['FEE2E2', 'B91C1C'],
+};
+const KIND_COLORS: Record<string, [string, string]> = {
+  'New / Enquiry only': ['F1F5F9', '475569'], 'First-time': ['E0F2FE', '0369A1'], Repeat: ['DCFCE7', '15803D'], Loyal: ['FEF3C7', 'B45309'],
+};
 
 // Every customer matching the list's filters (not just one page), as .xlsx.
 export async function exportCustomersXlsx(params: Omit<ListCustomersParams, 'page' | 'limit'>) {
   const { items } = await listCustomers({ ...params, page: 1, limit: EXPORT_LIMIT });
-  const header = [
-    'S.No', 'CC ID', 'Name', 'Mobile', 'Email', 'City', 'Status', 'Latest Call', 'Source', 'Source Detail', 'Added By', 'Added On',
-    'Type', 'Services', 'Reopens', 'Call Enquiries', 'Web Enquiries', 'Last Activity', 'Customer Since',
+  const center = (header: string, colors?: XlsxColumn['colors']): XlsxColumn => ({ header, align: 'center', colors });
+  const columns: (string | XlsxColumn)[] = [
+    center('S.No'), 'CC ID', 'Name', 'Mobile', 'Email', 'City', center('Status', STATUS_COLORS), 'Latest Call', 'Source', 'Source Detail', 'Added By', 'Added On',
+    center('Type', KIND_COLORS), center('Services'), center('Reopens'), center('Call Enquiries'), center('Web Enquiries'), 'Last Activity', 'Customer Since',
   ];
   const rows = items.map((c, i) => [
-    String(i + 1),
+    i + 1,
     c.customerCode,
     c.name,
     c.phone,
@@ -491,16 +496,16 @@ export async function exportCustomersXlsx(params: Omit<ListCustomersParams, 'pag
     c.source?.label ?? '',
     [c.source?.detail, c.source?.ref].filter(Boolean).join(' · '),
     c.source?.by ?? (c.source?.kind === 'WEBSITE' ? 'Online' : ''),
-    indiaDateTime(c.source?.at),
+    indiaExcelDate(c.source?.at),
     KIND_LABELS[c.kind],
-    String(c.stats.services),
-    String(c.stats.reopens),
-    String(c.stats.enquiries),
-    String(c.stats.webEnquiries),
-    indiaDateTime(c.lastSeenAt),
-    indiaDateTime(c.firstSeenAt),
+    c.stats.services,
+    c.stats.reopens,
+    c.stats.enquiries,
+    c.stats.webEnquiries,
+    indiaExcelDate(c.lastSeenAt),
+    indiaExcelDate(c.firstSeenAt),
   ]);
-  return buildXlsx(header, rows);
+  return buildXlsx(columns, rows, { title: 'Customers' });
 }
 
 // "2026-09" for a date, in India time.

@@ -22,6 +22,35 @@ export async function getRegistrationStatsHandler(req: ScopedRequest, res: Respo
   }
 }
 
+export async function listCallOwnersHandler(_req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    sendSuccess(res, await registrationsService.listCallOwners(), 'Call owners fetched successfully');
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function bulkTransitionRegistrationsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    const actor = await registrationsService.resolveActor(req.user?.sub);
+    const { ids, status, note, partPending } = req.body as { ids: string[]; status: RegistrationStatus; note: string; partPending?: boolean };
+    const result = await registrationsService.bulkTransitionRegistrations(ids, status, note, actor, partPending);
+    sendSuccess(res, result, `${result.moved} call(s) moved to ${status.toLowerCase()}`);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function bulkCallOwnerHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    const actor = await registrationsService.resolveActor(req.user?.sub);
+    const result = await registrationsService.bulkSetCallOwner(req.body.ids, req.body.callOwner, actor);
+    sendSuccess(res, result, `Call owner updated on ${result.updated} call(s)`);
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function bulkDeleteRegistrationsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     const result = await registrationsService.bulkDeleteRegistrations(req.body.ids);
