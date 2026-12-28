@@ -4,7 +4,7 @@ import { HELP_NOW_RATE_LIMITS, HELP_NOW_SERVICE_SLUGS } from '../bookings/helpNo
 // Admin → Website Section → Help Now: the helpnow.citycalls.in home page
 // sections. Each is one document, saved whole from its admin page.
 
-export const HELP_NOW_HOME_SECTIONS = ['hero', 'marquee', 'about', 'services', 'faq', 'popular', 'steps', 'pricing'] as const;
+export const HELP_NOW_HOME_SECTIONS = ['hero', 'marquee', 'about', 'services', 'faq', 'popular', 'steps', 'pricing', 'footer'] as const;
 export type HelpNowHomeSection = (typeof HELP_NOW_HOME_SECTIONS)[number];
 
 export const SECTION_STATUSES = ['ACTIVE', 'INACTIVE'] as const;
@@ -14,7 +14,10 @@ export const MARQUEE_ICONS = ['BookOpen', 'Clock', 'ShieldCheck', 'Star', 'Spark
 export const STEP_ICONS = ['Home', 'CalendarDays', 'MapPin', 'CreditCard', 'CheckCircle2', 'ClipboardList', 'UserCheck', 'Sparkles', 'Clock', 'ShieldCheck'] as const;
 export const PERK_ICONS = ['BadgeCheck', 'Wallet', 'BadgePercent', 'CalendarClock', 'ShieldCheck', 'Clock', 'Sparkles', 'Star'] as const;
 
-export const HELP_NOW_HOME_LIMITS = { heroSlides: 6, marqueeItems: 12, aboutPoints: 10, aboutCards: 4, serviceCards: 6, faqItems: 20, steps: 6, pricingPerks: 4 } as const;
+export const HELP_NOW_HOME_LIMITS = {
+  heroSlides: 6, marqueeItems: 12, aboutPoints: 10, aboutCards: 4, serviceCards: 6, faqItems: 20, steps: 6, pricingPerks: 4,
+  footerLinks: 12, footerAddresses: 4, footerBottomLinks: 6,
+} as const;
 
 const imagePathSchema = z.string().trim().max(2048).refine(
   (value) => value === '' || value.startsWith('/uploads/') || value.startsWith('/assets/') || /^https?:\/\//i.test(value),
@@ -178,6 +181,36 @@ export const pricingSchema = z.object({
   status,
 }).strict().superRefine(highlightInHeading);
 
+// The footer on every page: brand text, socials, the "Need Help?" box, the
+// link columns, contact details, app links and the bottom bar.
+const footerLinkSchema = z.object({ label: required(40, 'Link text'), href: linkSchema }).strict();
+const socialSchema = linkSchema.default('');
+
+export const footerSchema = z.object({
+  brandName: required(40, 'Brand name'),
+  brandBadge: text(30),
+  description: text(300),
+  socials: z.object({ facebook: socialSchema, instagram: socialSchema, twitter: socialSchema, youtube: socialSchema, linkedin: socialSchema }).strict(),
+  helpTitle: text(60),
+  phone: required(30, 'Phone'),
+  hours: text(80),
+  quickLinksHeading: required(40, 'Quick Links heading'),
+  quickLinks: z.array(footerLinkSchema).max(HELP_NOW_HOME_LIMITS.footerLinks),
+  servicesHeading: required(40, 'Services heading'),
+  services: z.array(footerLinkSchema).max(HELP_NOW_HOME_LIMITS.footerLinks),
+  contactHeading: required(40, 'Contact heading'),
+  email: z.union([z.literal(''), z.string().trim().toLowerCase().email('Enter a valid email').max(120)]).default(''),
+  addresses: z.array(z.object({ address: required(200, 'Address') }).strict()).max(HELP_NOW_HOME_LIMITS.footerAddresses),
+  showApps: z.boolean().default(true),
+  appsHeading: text(40),
+  playStoreUrl: socialSchema,
+  appStoreUrl: socialSchema,
+  // The big faded word behind the bottom of the footer.
+  wordmark: text(20),
+  copyright: text(160),
+  bottomLinks: z.array(footerLinkSchema).max(HELP_NOW_HOME_LIMITS.footerBottomLinks),
+}).strict();
+
 export const HELP_NOW_HOME_SCHEMAS = {
   hero: heroSchema,
   marquee: marqueeSchema,
@@ -187,6 +220,7 @@ export const HELP_NOW_HOME_SCHEMAS = {
   popular: popularSchema,
   steps: stepsSchema,
   pricing: pricingSchema,
+  footer: footerSchema,
 } as const;
 
 export type HelpNowHomeContent = {
@@ -198,6 +232,7 @@ export type HelpNowHomeContent = {
   popular: z.infer<typeof popularSchema>;
   steps: z.infer<typeof stepsSchema>;
   pricing: z.infer<typeof pricingSchema>;
+  footer: z.infer<typeof footerSchema>;
 };
 
 export const helpNowHomeSectionParamSchema = z.object({ section: z.enum(HELP_NOW_HOME_SECTIONS) }).strict();

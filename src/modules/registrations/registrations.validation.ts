@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CALL_OWNER_TYPES, ISSUE_FREQUENCIES, REGISTRATION_SOURCES, REGISTRATION_STATUSES } from './registration.model';
+import { CALL_OWNER_TYPES, ISSUE_FREQUENCIES, PAYMENT_STATUSES, REGISTRATION_SOURCES, REGISTRATION_STATUSES } from './registration.model';
 
 const optionalText = (max: number) => z.string().trim().max(max).optional();
 const phoneSchema = z.string().trim().regex(/^\d{10}$/, 'Phone number must be 10 digits');
@@ -111,6 +111,8 @@ const registrationFilterFields = {
   serviceGroup: z.string().trim().max(120).optional(),
   // CITY_CALLS = everything except Help Now and HiGlow; HELP_NOW / HIGLOW = only that site's.
   website: z.enum(['CITY_CALLS', 'HELP_NOW', 'HIGLOW']).optional(),
+  // Website bookings: paid online, to collect after the service, pending or failed.
+  paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
   serviceId: objectIdSchema.optional(),
   // Call Owner: a user / branch / sub-branch id, or "none" for calls without one.
   ownerId: z.union([objectIdSchema, z.literal('none')]).optional(),

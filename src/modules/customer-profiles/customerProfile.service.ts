@@ -2,7 +2,7 @@ import { Model, PipelineStage } from 'mongoose';
 import { CallEnquiryModel } from '../call-enquiries/callEnquiry';
 import { EnquiryModel } from '../enquiries/enquiry.model';
 import { RegistrationModel, RegistrationStatus } from '../registrations/registration.model';
-import { HELP_NOW_SERVICE_CATEGORY, HIGLOW_SERVICE_CATEGORY, transitionRegistration } from '../registrations/registrations.service';
+import { HELP_NOW_SERVICE_CATEGORY, HIGLOW_SERVICE_CATEGORY, OWN_SECTION_CATEGORIES, transitionRegistration } from '../registrations/registrations.service';
 import { HelpNowQuickBookingModel } from '../websites/help-now/quick-bookings/helpNowQuickBooking.model';
 import { ActorSnapshot } from '../../lib/actor';
 import { ConflictError, NotFoundError } from '../../lib/errors';
@@ -220,11 +220,16 @@ export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number];
 export const CUSTOMER_STATUS_MOVES = ['ACTIVE', 'PENDING', 'PART_PENDING', 'REOPENED', 'CLOSED', 'CANCELLED'] as const;
 export type CustomerStatusMove = (typeof CUSTOMER_STATUS_MOVES)[number];
 
+// All Customers → website filter: CityCalls, HiGlow or ClapPro (the Help Now site).
+export const CUSTOMER_WEBSITES = ['CITY_CALLS', 'HIGLOW', 'HELP_NOW'] as const;
+export type CustomerWebsite = (typeof CUSTOMER_WEBSITES)[number];
+
 export interface CustomerFilterParams {
   q?: string;
   from?: string;
   to?: string;
   dateField?: 'lastSeenAt' | 'firstSeenAt';
+  website?: CustomerWebsite;
 }
 
 export interface ListCustomersParams extends CustomerFilterParams {
@@ -245,10 +250,31 @@ export function dateRangeFilter(from?: string, to?: string) {
 
 const SORTS = { recent: { lastSeenAt: -1 }, oldest: { firstSeenAt: 1 }, name: { name: 1 } } as const;
 
-// Live profiles matching the search text and date range.
-async function customerFilter({ q, from, to, dateField = 'lastSeenAt' }: CustomerFilterParams) {
+// Mobile numbers with a service call or an enquiry from that website: HiGlow /
+// Help Now calls carry their own service category, the rest are CityCalls.
+async function phonesForWebsite(website: CustomerWebsite) {
+  const own = website === 'HIGLOW' ? HIGLOW_SERVICE_CATEGORY : website === 'HELP_NOW' ? HELP_NOW_SERVICE_CATEGORY : null;
+  const serviceCategory = own ?? { $nin: OWN_SECTION_CATEGORIES };
+  const lists = await Promise.all([
+    RegistrationModel.distinct('phone', { serviceCategory }),
+    CallEnquiryModel.distinct('phone', { serviceCategory }),
+    website === 'HIGLOW'
+      ? EnquiryModel.distinct('phone', { type: 'HIGLOW_QUICK_BOOKING' })
+      : website === 'HELP_NOW'
+        ? HelpNowQuickBookingModel.distinct('phone')
+        : EnquiryModel.distinct('phone', { type: { $ne: 'HIGLOW_QUICK_BOOKING' } }),
+  ]);
+  return [...new Set(lists.flat().map(normalizePhone).filter(Boolean))];
+}
+
+// Live profiles matching the search text, date range and website.
+async function customerFilter({ q, from, to, dateField = 'lastSeenAt', website }: CustomerFilterParams) {
   const range = dateRangeFilter(from, to);
-  const base = { ...LIVE, ...(range ? { [dateField]: range } : {}) };
+  const base = {
+    ...LIVE,
+    ...(range ? { [dateField]: range } : {}),
+    ...(website ? { phone: { $in: await phonesForWebsite(website) } } : {}),
+  };
   if (!q || q.trim().length < 1) return base;
   const { rx, phoneRx } = parseSearch(q);
   // A Service Call / Call Enquiry / website enquiry number finds its customer too.

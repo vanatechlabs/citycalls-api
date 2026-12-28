@@ -34,6 +34,7 @@ const filterFields = {
   from: day.optional(),
   to: day.optional(),
   dateField: z.enum(['lastSeenAt', 'firstSeenAt']).default('lastSeenAt'),
+  website: z.enum(service.CUSTOMER_WEBSITES).optional(),
 };
 
 export const statusCountsQuerySchema = z.object(filterFields).refine(validRange, rangeError);

@@ -60,6 +60,8 @@ export async function getPublicHelpNowHome() {
     popular: content.popular.status === 'ACTIVE' ? { ...content.popular, cards: content.popular.cards.filter((card) => card.active) } : null,
     steps: visible(content.steps),
     pricing: visible(content.pricing),
+    // A footer saved before a field existed gets that field's default.
+    footer: { ...helpNowHomeDefault('footer'), ...content.footer },
     testimonials,
   };
 }

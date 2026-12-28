@@ -3,6 +3,7 @@ import { ConflictError, NotFoundError } from '../../../../lib/errors';
 import { NavbarMenuModel } from '../navbar/navbarMenu.model';
 import { NavbarServiceModel } from '../navbar/navbarService.model';
 import { HELP_NOW_SEO_PAGES, isHelpNowSeoKey } from '../../help-now/seo/helpNowSeo.pages';
+import { isHiGlowSeoKey, listHiGlowSeoPages } from '../../higlow/seo/higlowSeo.pages';
 import { SeoMetaModel, SeoMetaStatus } from './seoMeta.model';
 
 // nextfrontend's fixed routes (src/app/(site)/*). Service pages come from
@@ -34,10 +35,11 @@ export interface SeoPageGroup {
 // Every page SEO can be written for, grouped for the admin dropdown:
 // "Website Pages", then one group per Navbar List menu.
 export async function listSeoPageOptions(): Promise<SeoPageGroup[]> {
-  const [menus, services, metas] = await Promise.all([
+  const [menus, services, metas, higlowPages] = await Promise.all([
     NavbarMenuModel.find().sort({ sortOrder: 1, createdAt: 1 }).lean(),
     NavbarServiceModel.find().sort({ sortOrder: 1, createdAt: 1 }).lean(),
     SeoMetaModel.find().select('pagePath').lean(),
+    listHiGlowSeoPages(),
   ]);
   const metaIdByPath = new Map(metas.map((m) => [m.pagePath, m._id.toString()]));
   const withMeta = (page: Omit<SeoPageOption, 'seoMetaId'>): SeoPageOption => ({
@@ -54,16 +56,19 @@ export async function listSeoPageOptions(): Promise<SeoPageGroup[]> {
   }
   // helpnow.citycalls.in's pages, kept apart by their path prefix.
   groups.push({ group: 'Help Now Website', pages: HELP_NOW_SEO_PAGES.map(withMeta) });
+  // higlow.in's pages (services and location pages as saved in Admin → HiGlow).
+  groups.push({ group: 'HiGlow Website', pages: higlowPages.map(withMeta) });
   return groups;
 }
 
 // Display name for a path, for the Meta List ("AC Service", "Home"...).
 async function pageNameLookup() {
-  const services = await NavbarServiceModel.find().select('path name').lean();
+  const [services, higlowPages] = await Promise.all([NavbarServiceModel.find().select('path name').lean(), listHiGlowSeoPages()]);
   const names = new Map<string, string>([
     ...STATIC_WEBSITE_PAGES.map((p) => [p.path, p.name] as [string, string]),
     ...services.map((s) => [s.path.toLowerCase(), s.name] as [string, string]),
     ...HELP_NOW_SEO_PAGES.map((p) => [p.path, p.name] as [string, string]),
+    ...higlowPages.map((p) => [p.path, p.name] as [string, string]),
   ]);
   return (path: string) => names.get(path) ?? path;
 }
@@ -96,8 +101,8 @@ export async function getSeoMeta(id: string) {
 }
 
 export async function getPublicSeoMeta(path: string) {
-  // Help Now's entries are only served to Help Now (help-now/seo).
-  if (isHelpNowSeoKey(path.toLowerCase())) return null;
+  // Help Now's and HiGlow's entries are only served to their own websites.
+  if (isHelpNowSeoKey(path.toLowerCase()) || isHiGlowSeoKey(path.toLowerCase())) return null;
   return SeoMetaModel.findOne({ pagePath: path.toLowerCase(), status: 'ACTIVE' })
     .select('-createdBy -updatedBy -status -__v')
     .lean();

@@ -11,6 +11,9 @@ type SectionDoc = { _id: unknown; key: string; content: Content; updatedBy?: Act
 const DEFAULT_CONTENT = DEFAULTS as Record<string, Content>;
 export const higlowDefault = (key: string): Content => structuredClone(DEFAULT_CONTENT[key] ?? {});
 
+// A saved section with any field added since it was saved filled from the defaults.
+const withDefaults = (key: string, saved: Content): Content => ({ ...higlowDefault(key), ...saved });
+
 function specOrThrow(key: string) {
   const spec = sectionSpec(key);
   if (!spec) throw new NotFoundError('Section not found');
@@ -31,7 +34,8 @@ export async function getHiGlowSection(key: string) {
     { $setOnInsert: { key, content: higlowDefault(key) } },
     { new: true, upsert: true }
   ).lean<SectionDoc>();
-  return { key, spec, content: doc!.content, updatedBy: doc!.updatedBy, updatedAt: doc!.updatedAt };
+  // id: the section's own record — images uploaded in its form are filed under it.
+  return { id: String(doc!._id), key, spec, content: withDefaults(key, doc!.content), updatedBy: doc!.updatedBy, updatedAt: doc!.updatedAt };
 }
 
 export async function updateHiGlowSection(key: string, body: unknown, actor: ActorSnapshot) {
@@ -62,7 +66,10 @@ export async function getHiGlowContent(): Promise<Record<string, Content>> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.content;
   const docs = await HiGlowContentSectionModel.find({ key: { $in: HIGLOW_SECTION_KEYS } }).select('key content').lean<SectionDoc[]>();
   const saved = new Map(docs.map((d) => [d.key, d.content]));
-  const content = Object.fromEntries(HIGLOW_SECTION_KEYS.map((key) => [key, saved.get(key) ?? higlowDefault(key)]));
+  const content = Object.fromEntries(HIGLOW_SECTION_KEYS.map((key) => {
+    const value = saved.get(key);
+    return [key, value ? withDefaults(key, value) : higlowDefault(key)];
+  }));
   cache = { at: Date.now(), content };
   return content;
 }

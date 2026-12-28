@@ -1,5 +1,5 @@
 import { HELP_NOW_HOME_DEFAULTS } from './helpNowHome.defaults';
-import { aboutSchema, faqSchema, heroSchema, marqueeSchema, popularSchema, pricingSchema, servicesSchema, stepsSchema } from './helpNowHome.validation';
+import { aboutSchema, faqSchema, footerSchema, heroSchema, marqueeSchema, popularSchema, pricingSchema, servicesSchema, stepsSchema } from './helpNowHome.validation';
 
 describe('Help Now home page sections', () => {
   it('accepts every default section as saved content', () => {
@@ -11,6 +11,16 @@ describe('Help Now home page sections', () => {
     expect(popularSchema.safeParse(HELP_NOW_HOME_DEFAULTS.popular).success).toBe(true);
     expect(stepsSchema.safeParse(HELP_NOW_HOME_DEFAULTS.steps).success).toBe(true);
     expect(pricingSchema.safeParse(HELP_NOW_HOME_DEFAULTS.pricing).success).toBe(true);
+    expect(footerSchema.safeParse(HELP_NOW_HOME_DEFAULTS.footer).success).toBe(true);
+  });
+
+  it('checks the footer links, email and required texts', () => {
+    const footer = HELP_NOW_HOME_DEFAULTS.footer;
+    expect(footerSchema.safeParse({ ...footer, email: 'not-an-email' }).success).toBe(false);
+    expect(footerSchema.safeParse({ ...footer, email: '' }).success).toBe(true);
+    expect(footerSchema.safeParse({ ...footer, phone: '' }).success).toBe(false);
+    expect(footerSchema.safeParse({ ...footer, quickLinks: [{ label: 'Home', href: 'javascript:alert(1)' }] }).success).toBe(false);
+    expect(footerSchema.safeParse({ ...footer, socials: { ...footer.socials, facebook: 'https://facebook.com/helpnow' } }).success).toBe(true);
   });
 
   it('keeps one popular-services card per real service', () => {

@@ -66,6 +66,7 @@ import cityCallsHomeHowItWorksRoutes from './modules/websites/city-calls/home-pa
 import cityCallsAboutPageRoutes from './modules/websites/city-calls/about-page/aboutPage.routes';
 import registrationNumberRoutes from './modules/registrations/registrationNumber.routes';
 import cityCallsSiteSettingsRoutes from './modules/websites/city-calls/site-settings/siteSettings.routes';
+import adminEffectsRoutes from './modules/config/admin-effects/adminEffects.routes';
 import cityCallsHomeLaunchSpotlightRoutes from './modules/websites/city-calls/home-page/launch-spotlight/launchSpotlight.routes';
 import cityCallsNavbarRoutes from './modules/websites/city-calls/navbar/navbar.routes';
 import cityCallsServicePageRoutes from './modules/websites/city-calls/pages/servicePage.routes';
@@ -77,6 +78,7 @@ import helpNowServiceHeroRoutes from './modules/websites/help-now/service-heroes
 import helpNowSeoRoutes from './modules/websites/help-now/seo/helpNowSeo.routes';
 import higlowBookingsRoutes from './modules/websites/higlow/higlowBookings.routes';
 import higlowContentRoutes from './modules/websites/higlow/content/higlowContent.routes';
+import higlowSeoRoutes from './modules/websites/higlow/seo/higlowSeo.routes';
 import cityCallsSeoRoutes from './modules/websites/city-calls/seo/seoMeta.routes';
 import cityCallsBackgroundRoutes from './modules/websites/city-calls/backgrounds/pageBackground.routes';
 import cityCallsParallaxRoutes from './modules/websites/city-calls/parallax/pageParallax.routes';
@@ -172,6 +174,7 @@ export function createApp(): Application {
   app.use('/api/v1', cityCallsAboutPageRoutes);
   app.use('/api/v1', registrationNumberRoutes);
   app.use('/api/v1', cityCallsSiteSettingsRoutes);
+  app.use('/api/v1', adminEffectsRoutes);
   app.use('/api/v1', cityCallsHomeLaunchSpotlightRoutes);
   app.use('/api/v1', cityCallsNavbarRoutes);
   app.use('/api/v1', cityCallsServicePageRoutes);
@@ -183,6 +186,7 @@ export function createApp(): Application {
   app.use('/api/v1', helpNowSeoRoutes);
   app.use('/api/v1', higlowBookingsRoutes);
   app.use('/api/v1', higlowContentRoutes);
+  app.use('/api/v1', higlowSeoRoutes);
   app.use('/api/v1', cityCallsSeoRoutes);
   app.use('/api/v1', cityCallsBackgroundRoutes);
   app.use('/api/v1', cityCallsParallaxRoutes);

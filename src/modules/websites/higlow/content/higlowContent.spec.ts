@@ -37,12 +37,24 @@ const active: FieldSpec = { key: 'active', label: 'Active', type: 'boolean' };
 
 export const HIGLOW_SECTIONS: SectionSpec[] = [
   {
+    // (key "settings": the contact details also feed the contact page and floating buttons)
     key: 'settings',
-    label: 'Site Settings',
+    label: 'Footer',
     group: 'Settings',
-    description: 'Contact details and social links shown in the header, footer, contact page and floating buttons.',
+    description: 'Everything in the website footer — the banner on top, text, links, contact details, app links and the copyright line. Phone, email, address and hours also show on the contact page and the floating buttons.',
     fields: [
+      { key: 'ctaEyebrow', label: 'Banner — Small Text', type: 'text', max: 60 },
+      { key: 'ctaHeading', label: 'Banner — Heading', type: 'text', max: 100, required: true },
+      { key: 'ctaHighlight', label: 'Banner — Highlight', type: 'text', max: 60, hint: 'Part of the heading shown in italics.' },
       { key: 'tagline', label: 'Tagline', type: 'text', max: 120, required: true },
+      { key: 'description', label: 'Text Under the Logo', type: 'textarea', max: 400, rows: 2 },
+      { key: 'exploreHeading', label: 'Links Column — Heading', type: 'text', max: 40, required: true },
+      { key: 'servicesHeading', label: 'Services Column — Heading', type: 'text', max: 40, required: true },
+      {
+        key: 'services', label: 'Services Column — Services', type: 'list', itemLabel: 'Service', titleKey: 'service', maxItems: 12,
+        fields: [{ key: 'service', label: 'Service', type: 'ref', source: 'service' }],
+      },
+      { key: 'contactHeading', label: 'Contact Column — Heading', type: 'text', max: 40, required: true },
       { key: 'phone', label: 'Phone (as shown)', type: 'text', max: 30, required: true, placeholder: '+91 74288 08884' },
       { key: 'whatsapp', label: 'WhatsApp Number', type: 'text', max: 15, required: true, hint: 'Digits with country code, e.g. 917428808884.' },
       { key: 'email', label: 'Email', type: 'text', max: 120, required: true },
@@ -51,6 +63,13 @@ export const HIGLOW_SECTIONS: SectionSpec[] = [
       { key: 'instagram', label: 'Instagram Link', type: 'text', max: 300 },
       { key: 'facebook', label: 'Facebook Link', type: 'text', max: 300 },
       { key: 'youtube', label: 'YouTube Link', type: 'text', max: 300 },
+      { key: 'showApps', label: 'Show app download buttons', type: 'boolean' },
+      { key: 'appHeading', label: 'Apps — Heading', type: 'text', max: 40 },
+      { key: 'playStoreUrl', label: 'Google Play Link', type: 'text', max: 300 },
+      { key: 'appStoreUrl', label: 'App Store Link', type: 'text', max: 300 },
+      { key: 'showAreas', label: 'Show "Areas we serve" links', type: 'boolean' },
+      { key: 'areasLabel', label: 'Areas — Label', type: 'text', max: 40 },
+      { key: 'copyright', label: 'Copyright Line', type: 'text', max: 160, required: true, hint: '"© <year> HiGlow — " is added before it.' },
     ],
   },
   {

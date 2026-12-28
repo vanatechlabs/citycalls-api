@@ -1,6 +1,36 @@
 {
   "settings": {
+    "ctaEyebrow": "Book Your Visit",
+    "ctaHeading": "Ready for your transformation?",
+    "ctaHighlight": "transformation?",
     "tagline": "beauty & salon …by CityCalls",
+    "description": "Hair, skin, nails, makeup & bridal — at your home. Book online in a minute.",
+    "exploreHeading": "Explore",
+    "servicesHeading": "Services",
+    "services": [
+      {
+        "service": "haircut-styling"
+      },
+      {
+        "service": "global-hair-color"
+      },
+      {
+        "service": "keratin-treatment"
+      },
+      {
+        "service": "hair-spa"
+      },
+      {
+        "service": "gold-facial"
+      },
+      {
+        "service": "hydrating-facial"
+      },
+      {
+        "service": "party-makeup"
+      }
+    ],
+    "contactHeading": "Get In Touch",
     "phone": "+91 74288 08884",
     "whatsapp": "917428808884",
     "email": "hello@citycalls.in",
@@ -8,7 +38,14 @@
     "hours": "Mon – Sun · 10:00 AM – 9:00 PM",
     "instagram": "https://instagram.com/",
     "facebook": "https://facebook.com/",
-    "youtube": ""
+    "youtube": "",
+    "showApps": true,
+    "appHeading": "Download Our App",
+    "playStoreUrl": "",
+    "appStoreUrl": "",
+    "showAreas": true,
+    "areasLabel": "Areas we serve:",
+    "copyright": "beauty & salon by CityCalls. All rights reserved."
   },
   "seo": {
     "homeTitle": "HiGlow — Beauty & Salon by CityCalls | Ghaziabad, Noida & Delhi NCR",

@@ -8,7 +8,7 @@ import { BranchModel, SubBranchModel } from '../organization/organization.model'
 import { UserModel } from '../users/users.model';
 import {
   CallOwner, CallOwnerType, REGISTRATION_STATUSES, REGISTRATION_TRANSITIONS, RegistrationActor, RegistrationModel,
-  RegistrationSource, RegistrationStatus,
+  PaymentStatus, RegistrationSource, RegistrationStatus,
 } from './registration.model';
 import { nextRegistrationNo } from './registrationNumber';
 import { contactFromRegistration, syncCustomerSafely } from '../customer-profiles/customerProfile.sync';
@@ -362,6 +362,7 @@ interface RegistrationFilterParams {
   serviceName?: string;
   serviceGroup?: string;
   website?: 'CITY_CALLS' | 'HELP_NOW' | 'HIGLOW';
+  paymentStatus?: PaymentStatus;
   serviceId?: string;
   ownerId?: string;
   from?: string;
@@ -400,6 +401,7 @@ function buildFilter(params: RegistrationFilterParams) {
   else if (params.website === 'CITY_CALLS') filter.serviceCategory = { $nin: OWN_SECTION_CATEGORIES };
   if (params.serviceName) filter.serviceName = params.serviceName;
   if (params.serviceGroup) filter.serviceGroup = params.serviceGroup;
+  if (params.paymentStatus) filter['payment.status'] = params.paymentStatus;
   // Cast explicitly — this filter also feeds aggregate(), which doesn't cast.
   if (params.serviceId) filter.serviceId = new Types.ObjectId(params.serviceId);
   if (params.ownerId === 'none') filter.callOwner = { $exists: false };
