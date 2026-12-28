@@ -5,8 +5,9 @@
 //
 // It also removes the hand-written llms.txt that listed only Ghaziabad and
 // Noida, so citycalls.in/llms.txt becomes the automatic one (llmsTxt.ts). Any
-// other uploaded llms.txt is left alone. And it corrects "Gaziabad" and "Delh"
-// in the text of the location pages; their addresses stay the same.
+// other uploaded llms.txt is left alone. And it corrects the location pages'
+// titles, descriptions and keywords (correctSeo.ts); their addresses and page
+// text stay the same.
 //
 //   npm run seo:refresh:live                 (in the server's terminal)
 // Options (after "--"):
@@ -21,7 +22,7 @@ import { LocationPageModel } from '../modules/websites/city-calls/location-pages
 import { LLMS_FILE } from '../modules/websites/city-calls/seo-files/llmsTxt';
 import { SeoFileModel } from '../modules/websites/city-calls/seo-files/seoFile.model';
 import { getSitemapEntries, WEBSITE_URL } from '../modules/websites/city-calls/sitemap/sitemap.service';
-import { correctCityTypos } from './locationSeo/cities';
+import { SEO_FIELDS, seoCorrections } from './locationSeo/correctSeo';
 import { seedOptions } from './locationSeo/seedPage';
 
 const TAG = '[seo:refresh]';
@@ -44,20 +45,19 @@ async function removeOldLlmsTxt() {
   console.log(`${TAG} ${LLMS_FILE}: old file ${dryRun ? 'would be' : ''} removed, the automatic one takes over within a few minutes`.replace('  ', ' '));
 }
 
-const TEXT_FIELDS = [
-  'location', 'title', 'highlight', 'shortDescription', 'heroImageAlt', 'highlightedHeading',
-  'metaTitle', 'metaDescription', 'metaKeywords', 'ogTitle',
-] as const;
-
-async function fixCitySpelling() {
-  const pages = await LocationPageModel.find().select(['slug', ...TEXT_FIELDS]).lean();
+async function correctLocationPages() {
+  const pages = await LocationPageModel.find().select(['slug', 'pageType', 'serviceName', ...SEO_FIELDS]).lean();
+  let corrected = 0;
   for (const page of pages) {
-    const changed = TEXT_FIELDS.filter((field) => page[field] && correctCityTypos(page[field]) !== page[field]);
-    if (changed.length === 0) continue;
+    const changes = seoCorrections(page);
+    if (Object.keys(changes).length === 0) continue;
+    corrected += 1;
     // "Updated by" is left as it is: the seeds rewrite pages last saved by "System".
-    if (!dryRun) await LocationPageModel.updateOne({ _id: page._id }, { $set: Object.fromEntries(changed.map((field) => [field, correctCityTypos(page[field])])) });
-    console.log(`${TAG} /${page.slug}: city spelling ${dryRun ? 'would be ' : ''}corrected to "${correctCityTypos(page.location)}" (${changed.join(', ')})`);
+    if (!dryRun) await LocationPageModel.updateOne({ _id: page._id }, { $set: changes });
+    console.log(`${TAG} /${page.slug} ${dryRun ? 'would be ' : ''}corrected: ${Object.keys(changes).join(', ')}`);
+    if (dryRun) for (const [field, value] of Object.entries(changes)) console.log(`      ${field}: ${value}`);
   }
+  console.log(`${TAG} location pages: ${corrected} of ${pages.length} ${dryRun ? 'would be ' : ''}corrected`);
 }
 
 // IndexNow asks for a file named after the key, at the site's root, as proof
@@ -99,7 +99,7 @@ async function main() {
   if (!Number.isInteger(days) || days < 0) throw new Error('--days must be a whole number, e.g. --days=7');
   await connectDb();
   await removeOldLlmsTxt();
-  await fixCitySpelling();
+  await correctLocationPages();
 
   const since = days ? Date.now() - days * 24 * 60 * 60 * 1000 : 0;
   const entries = (await getSitemapEntries()).filter((entry) => entry.lastModified.getTime() >= since);

@@ -20,6 +20,7 @@ export const CITIES: (City & { match: RegExp })[] = [
     name: 'Delhi NCR',
     match: /^\s*delh(i(\s+ncr)?)?\s*$/i,
     intro: 'Homes across the capital region rely on their appliances every day, so our technicians travel to you wherever you are in the NCR.',
+    homeIntro: 'From DDA flats and builder floors to large houses and high-rise societies, our experts travel to you wherever you are in the NCR.',
     areas: ['Delhi', 'Noida', 'Ghaziabad', 'Gurugram', 'Faridabad'],
   },
   {

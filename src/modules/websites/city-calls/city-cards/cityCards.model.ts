@@ -3,7 +3,7 @@ import { ActorSnapshot, actorSnapshotSchema } from '../../../../lib/actor';
 
 export const CITY_CARDS_KEY = 'city-cards';
 
-// The one "… in your city" section of the Home Appliance service pages;
+// The one "… in your city" section of the service pages;
 // `content` is checked by cityCardsSchema (cityCards.validation.ts) on save.
 export interface ICityCards extends Document {
   key: string;

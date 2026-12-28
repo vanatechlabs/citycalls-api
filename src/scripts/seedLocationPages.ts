@@ -1,7 +1,7 @@
 // Seeds Admin → Blog Section → Location Page List with a city page for every
-// Home Appliance service of the Navbar List, in each city of
-// locationSeo/cities.ts (e.g. citycalls.in/ac-service-in-noida), and Admin →
-// City Cards with their cards, unless it has been saved before.
+// service of the Navbar List (Home Appliance, Home Cleaning, Pest Control), in
+// each city of locationSeo/cities.ts (e.g. citycalls.in/ac-service-in-noida),
+// and Admin → City Cards with their cards, unless it has been saved before.
 //
 // Safe to run on the live site, and to re-run. A city that already has a page
 // for a service keeps it, whatever its URL and however the city is spelt
@@ -14,6 +14,7 @@
 // Run it before seed:sub-location-pages. Options (after "--"):
 //   --dry-run         show what would happen, change nothing
 //   --draft           create the pages as drafts
+//   --menu=cleaning   only the services of this menu (appliance, cleaning, pest)
 //   --service=ac      only the services whose name has this word
 //   --city=gurugram   only this city
 
@@ -34,6 +35,7 @@ import { copyFor } from './locationSeo/services';
 
 const TAG = '[seed:location-pages]';
 const { dryRun, status, option } = seedOptions();
+const menuFilter = option('menu');
 const serviceFilter = option('service');
 const cityFilter = option('city');
 
@@ -43,9 +45,11 @@ async function main() {
   await connectDb();
   const chosen = CITIES.filter((city) => !cityFilter || city.match.test(cityFilter));
   if (chosen.length === 0) throw new Error(`No city "${cityFilter}". Cities: ${CITIES.map((c) => c.name).join(', ')}`);
-  const menu = await NavbarMenuModel.findOne({ name: /^home appliance/i }).lean();
-  if (!menu) throw new Error('Navbar List has no "Home Appliance" menu — run "npm run seed:navbar" first.');
-  const services = await NavbarServiceModel.find({ menuId: menu._id, status: 'ACTIVE' }).sort({ sortOrder: 1 }).lean();
+  const allMenus = await NavbarMenuModel.find({ status: 'ACTIVE' }).sort({ sortOrder: 1 }).lean();
+  const menus = allMenus.filter((menu) => hasWords(menu.name, menuFilter));
+  if (menus.length === 0) throw new Error(`Navbar List has no ${menuFilter ? `"${menuFilter}" ` : ''}menu. Menus: ${allMenus.map((m) => m.name).join(', ') || 'none, run "npm run seed:navbar" first'}`);
+  const byMenu = await Promise.all(menus.map((menu) => NavbarServiceModel.find({ menuId: menu._id, status: 'ACTIVE' }).sort({ sortOrder: 1 }).lean()));
+  const services = byMenu.flat();
   const saved = await LocationPageModel.find({ pageType: 'SERVICE' }).lean();
   const usedSlugs = new Set((await LocationPageModel.find().select('slug').lean()).map((p) => p.slug));
   const actor = await resolveActor();

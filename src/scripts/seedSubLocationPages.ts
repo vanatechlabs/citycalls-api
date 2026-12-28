@@ -1,7 +1,7 @@
 // Seeds Admin → Blog Section → Sub Location Page List with a page for each
 // Ghaziabad, Noida (with Greater Noida), Delhi, Gurugram and Faridabad locality
-// under every Home Appliance location page of its city, e.g.
-// citycalls.in/ac-service-in-noida/sector-62. The location pages themselves
+// under every service's location page of its city (Home Appliance, Home
+// Cleaning, Pest Control), e.g. citycalls.in/ac-service-in-noida/sector-62. The location pages themselves
 // must exist first: run seed:location-pages before this.
 //
 // Safe to re-run: an area that already has a page is never duplicated, and a
@@ -14,6 +14,7 @@
 // Options (after "--"):
 //   --dry-run        show what would happen, change nothing
 //   --draft          create the pages as drafts
+//   --menu=cleaning  only the services of this menu (appliance, cleaning, pest)
 //   --service=ac     only the services whose name has this word
 //   --city=noida     only this city
 //   --area=dwarka    only the areas whose name has this word
@@ -48,6 +49,7 @@ const AREAS: Record<string, Area[]> = {
 const PARALLEL = 6;
 
 const { dryRun, status, option } = seedOptions();
+const menuFilter = option('menu');
 const serviceFilter = option('service');
 const cityFilter = option('city');
 const priorityFilter = option('priority');
@@ -57,17 +59,17 @@ type Count = { added: number; refreshed: number; kept: number };
 
 async function seedCity({ name: city, match, alsoCalled }: (typeof CITIES)[number], actor: Awaited<ReturnType<typeof resolveActor>>, total: Count) {
   const areas = AREAS[city] ?? [];
-  const found = await LocationPageModel.find({ status: 'PUBLISHED', pageType: 'SERVICE', location: match, menuName: /^home appliance/i })
-    .select('slug title serviceName servicePath location')
+  const found = await LocationPageModel.find({ status: 'PUBLISHED', pageType: 'SERVICE', location: match })
+    .select('slug title menuName serviceName servicePath location')
     .sort({ serviceName: 1 })
     .lean();
   // One page per service: a second one ("Delhi" beside "Delhi NCR") would get
   // copies of the same areas. The one with the city's exact name comes first.
   const exact = (p: { location: string }) => Number(p.location.trim().toLowerCase() === city.toLowerCase());
   const parents = [...found].sort((a, b) => exact(b) - exact(a)).filter((p, i, all) => all.findIndex((other) => other.servicePath === p.servicePath) === i);
-  const chosen = parents.filter((p) => hasWords(p.serviceName, serviceFilter));
+  const chosen = parents.filter((p) => hasWords(p.menuName, menuFilter) && hasWords(p.serviceName, serviceFilter));
   if (chosen.length === 0) {
-    console.log(`${TAG} skip ${city}: no published Home Appliance location page${serviceFilter ? ` matching "${serviceFilter}"` : ''}`);
+    console.log(`${TAG} skip ${city}: no published location page${menuFilter || serviceFilter ? ` matching "${[menuFilter, serviceFilter].filter(Boolean).join(' / ')}"` : ''}`);
     return;
   }
 

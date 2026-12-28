@@ -8,7 +8,7 @@ import * as service from './cityCards.service';
 import { cityCardsSchema, createCityPagesSchema } from './cityCards.validation';
 
 // Admin → Blog Section → City Cards: the "… in your city" photo cards on the
-// website's Home Appliance service pages.
+// website's service pages.
 const router = Router();
 const adminPath = '/websites/city-calls/city-cards';
 

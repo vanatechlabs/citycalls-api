@@ -38,9 +38,14 @@ export function listParentOptions() {
 
 const LIST_FIELDS = 'parentId location slug title status createdAt updatedAt createdBy updatedBy';
 
+// Thousands of pages, each with its full text: MongoDB runs out of memory
+// sorting them ("Sort exceeded memory limit"), so only the fields needed are
+// fetched and sorted here.
+const oldestFirst = <T extends { createdAt: Date }>(pages: T[]) => pages.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
 // Each with the location page it belongs to (`parent`, null if since deleted).
 export async function listAdminSubLocationPages() {
-  const pages = await SubLocationPageModel.find().sort({ createdAt: -1 }).select(LIST_FIELDS).lean();
+  const pages = oldestFirst(await SubLocationPageModel.find().select(LIST_FIELDS).lean()).reverse();
   const parents = await parentsById(pages.map((p) => p.parentId));
   return pages.map((p) => ({ ...p, parent: parents.get(p.parentId.toString()) ?? null }));
 }
@@ -104,10 +109,9 @@ export async function listPublishedSubLocationPaths() {
   const parents = await LocationPageModel.find({ status: 'PUBLISHED' }).select('slug location').lean();
   const parentById = new Map(parents.map((p) => [p._id.toString(), p]));
   const pages = await SubLocationPageModel.find({ status: 'PUBLISHED', parentId: { $in: parents.map((p) => p._id) } })
-    .sort({ createdAt: 1 })
-    .select('parentId slug location updatedAt')
+    .select('parentId slug location createdAt updatedAt')
     .lean();
-  return pages.map((page) => {
+  return oldestFirst(pages).map((page) => {
     const parent = parentById.get(page.parentId.toString())!;
     return { path: `/${parent.slug}/${page.slug}`, city: cityName(parent.location), area: page.location, updatedAt: page.updatedAt };
   });

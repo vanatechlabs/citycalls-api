@@ -1,5 +1,7 @@
+import { HOME_SERVICE_COPY } from './homeServices';
+
 // What the seeded location / sub location pages say about each Home Appliance
-// service. Matched on the Navbar List name, because a service's website path
+// service (Home Cleaning and Pest Control: homeServices.ts). Matched on the Navbar List name, because a service's website path
 // can differ between servers (/services/ac-service, /services/ac-repair-in-…).
 export type HomeType = 'tower' | 'house';
 
@@ -301,4 +303,7 @@ export const SERVICE_COPY: ServiceCopy[] = [
   },
 ];
 
-export const copyFor = (serviceName: string) => SERVICE_COPY.find((copy) => copy.match.test(serviceName));
+// Every service with a text: Home Appliance, Home Cleaning and Pest Control.
+export const ALL_COPY: ServiceCopy[] = [...SERVICE_COPY, ...HOME_SERVICE_COPY];
+
+export const copyFor = (serviceName: string) => ALL_COPY.find((copy) => copy.match.test(serviceName));
