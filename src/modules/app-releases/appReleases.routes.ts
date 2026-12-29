@@ -27,7 +27,9 @@ function adminOf(req: ScopedRequest) {
 
 // ─── Phones ──────────────────────────────────────────────────────────────────
 
-router.get('/public/app-releases/latest', publicApiRateLimit, validate(latestReleaseSchema, 'query'), handle(async (req, res) => {
+// Only the general limit here: many phones share one mobile network address,
+// and every one of them asks this when the app opens.
+router.get('/public/app-releases/latest', validate(latestReleaseSchema, 'query'), handle(async (req, res) => {
   const { app, versionCode, sdk } = req.query as unknown as { app: ReleaseApp; versionCode: number; sdk?: number };
   res.set('Cache-Control', 'no-store');
   sendSuccess(res, await service.getUpdateFor(app, versionCode, sdk), 'App update');
