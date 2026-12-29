@@ -1,0 +1,272 @@
+[
+  {
+    "slug": "commercial-cleaning",
+    "heroImage": "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=70",
+    "heroEyebrow": "Office & Commercial Deep Cleaning",
+    "heroTitle": "Commercial Cleaning in Ghaziabad",
+    "heroHighlight": "Ghaziabad",
+    "heroDescription": "Offices, shops, showrooms and clinics deep-cleaned by a trained crew — before opening hours or after closing, with zero disruption to your work.",
+    "heroFeatures": [
+      {
+        "title": "Trained",
+        "subtitle": "Crew"
+      },
+      {
+        "title": "After-hours",
+        "subtitle": "Slots"
+      },
+      {
+        "title": "Machine",
+        "subtitle": "Scrubbing"
+      },
+      {
+        "title": "GST",
+        "subtitle": "Invoice"
+      }
+    ],
+    "walkthroughEyebrow": "Complete Commercial Cleaning",
+    "walkthroughTitle": "How Commercial Cleaning Works",
+    "walkthroughHighlight": "Works",
+    "walkthroughDescription": "A planned, floor-by-floor clean of your workplace with machines and professional-grade products.",
+    "steps": [
+      {
+        "badge": "Step 01",
+        "title": "Book a Site Visit",
+        "description": "Tell us the property type and area — we confirm the crew size, products and time window."
+      },
+      {
+        "badge": "Step 02",
+        "title": "Crew Assigned",
+        "description": "A background-verified crew arrives with scrubbers, vacuums and commercial-grade products."
+      },
+      {
+        "badge": "Step 03",
+        "title": "Deep Clean",
+        "description": "Workstations, cabins, pantry, washrooms, glass and floors cleaned and sanitised."
+      },
+      {
+        "badge": "Step 04",
+        "title": "Supervisor Check",
+        "description": "A supervisor walks the site with you and signs off before the crew leaves."
+      }
+    ],
+    "statsTitle": "TRUSTED BY BUSINESSES ACROSS NCR",
+    "statsHighlight": "BUSINESSES ACROSS NCR",
+    "stats": [
+      {
+        "value": "500+",
+        "label": "Workplaces Cleaned"
+      },
+      {
+        "value": "Day / Night",
+        "label": "Shifts Available"
+      },
+      {
+        "value": "2-10",
+        "label": "Crew Members"
+      },
+      {
+        "value": "4.8",
+        "label": "Average Rating"
+      }
+    ],
+    "bannerEyebrow": "Commercial Cleaning",
+    "bannerTitle": "A Workplace That Works Better",
+    "bannerHighlight": "Works Better",
+    "bannerDescription": "Clean desks, fresh washrooms and spotless floors — booked once or on a weekly or monthly contract.",
+    "areasTitle": "Commercial Cleaning Areas in Ghaziabad",
+    "areasHighlight": "Ghaziabad",
+    "areasDescription": "Office, shop and showroom deep cleaning across Ghaziabad, Noida and Delhi NCR.",
+    "areas": [
+      "Indirapuram",
+      "Vaishali",
+      "Kaushambi",
+      "Raj Nagar",
+      "Crossing Republik",
+      "Sahibabad",
+      "Nehru Nagar",
+      "Rajnagar Extension"
+    ],
+    "status": "ACTIVE"
+  },
+  {
+    "slug": "restaurant-cleaning",
+    "heroImage": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=70",
+    "heroEyebrow": "Restaurant & Commercial Kitchen Cleaning",
+    "heroTitle": "Restaurant Cleaning in Ghaziabad",
+    "heroHighlight": "Ghaziabad",
+    "heroDescription": "Kitchens degreased, exhaust hoods cleaned and dining areas sanitised — food-safe, hygiene-audit ready, scheduled around your service hours.",
+    "heroFeatures": [
+      {
+        "title": "Heavy Grease",
+        "subtitle": "Removal"
+      },
+      {
+        "title": "Food-safe",
+        "subtitle": "Products"
+      },
+      {
+        "title": "Night",
+        "subtitle": "Shifts"
+      },
+      {
+        "title": "Audit",
+        "subtitle": "Ready"
+      }
+    ],
+    "walkthroughEyebrow": "Complete Restaurant Cleaning",
+    "walkthroughTitle": "How Restaurant Cleaning Works",
+    "walkthroughHighlight": "Works",
+    "walkthroughDescription": "Industrial degreasers for the kitchen, food-safe sanitisers for every surface guests touch.",
+    "steps": [
+      {
+        "badge": "Step 01",
+        "title": "Book Your Cleaning",
+        "description": "Tell us the outlet type and seating, then choose a slot after closing time."
+      },
+      {
+        "badge": "Step 02",
+        "title": "Crew Assigned",
+        "description": "A trained crew arrives with degreasers, steam, scrubbers and food-safe sanitisers."
+      },
+      {
+        "badge": "Step 03",
+        "title": "Kitchen to Dining",
+        "description": "Hoods, ranges, prep counters, floors and drains degreased; dining and washrooms sanitised."
+      },
+      {
+        "badge": "Step 04",
+        "title": "Ready for Service",
+        "description": "Surfaces rinsed with food-safe products so you can open on time the next day."
+      }
+    ],
+    "statsTitle": "TRUSTED BY RESTAURANTS & CAFES",
+    "statsHighlight": "RESTAURANTS & CAFES",
+    "stats": [
+      {
+        "value": "300+",
+        "label": "Outlets Cleaned"
+      },
+      {
+        "value": "Night",
+        "label": "Shifts Available"
+      },
+      {
+        "value": "100%",
+        "label": "Food-safe Products"
+      },
+      {
+        "value": "4.8",
+        "label": "Average Rating"
+      }
+    ],
+    "bannerEyebrow": "Restaurant Cleaning",
+    "bannerTitle": "Kitchen Clean, Guests Happy",
+    "bannerHighlight": "Guests Happy",
+    "bannerDescription": "Months of grease, smoke and grime removed overnight — ready for your next service and your next hygiene audit.",
+    "areasTitle": "Restaurant Cleaning Areas in Ghaziabad",
+    "areasHighlight": "Ghaziabad",
+    "areasDescription": "Restaurant, cafe and cloud-kitchen deep cleaning across Ghaziabad, Noida and Delhi NCR.",
+    "areas": [
+      "Indirapuram",
+      "Vaishali",
+      "Kaushambi",
+      "Raj Nagar",
+      "Crossing Republik",
+      "Sahibabad",
+      "Nehru Nagar",
+      "Rajnagar Extension"
+    ],
+    "status": "ACTIVE"
+  },
+  {
+    "slug": "villa-cleaning",
+    "heroImage": "https://images.unsplash.com/photo-1613490493576-7fde63acd811?auto=format&fit=crop&w=1200&q=70",
+    "heroEyebrow": "Villa, Bungalow & Farmhouse Deep Cleaning",
+    "heroTitle": "Villa Cleaning in Ghaziabad",
+    "heroHighlight": "Ghaziabad",
+    "heroDescription": "Every floor, staircase, terrace and chandelier — a larger crew deep-cleans your villa top to bottom in a single day.",
+    "heroFeatures": [
+      {
+        "title": "Larger",
+        "subtitle": "Crew"
+      },
+      {
+        "title": "Marble",
+        "subtitle": "Care"
+      },
+      {
+        "title": "Terrace &",
+        "subtitle": "Lawn Areas"
+      },
+      {
+        "title": "Transparent",
+        "subtitle": "Pricing"
+      }
+    ],
+    "walkthroughEyebrow": "Complete Villa Cleaning",
+    "walkthroughTitle": "How Villa Cleaning Works",
+    "walkthroughHighlight": "Works",
+    "walkthroughDescription": "A floor-by-floor deep clean by a bigger crew with machines, ladders and marble-safe products.",
+    "steps": [
+      {
+        "badge": "Step 01",
+        "title": "Book Your Cleaning",
+        "description": "Tell us the villa size and number of floors, then pick a convenient day."
+      },
+      {
+        "badge": "Step 02",
+        "title": "Crew Assigned",
+        "description": "A background-verified crew of 4–8 arrives with machines, ladders and products."
+      },
+      {
+        "badge": "Step 03",
+        "title": "Top-to-bottom Clean",
+        "description": "Rooms, staircases, kitchens, bathrooms, balconies, terraces and chandeliers."
+      },
+      {
+        "badge": "Step 04",
+        "title": "Final Walkthrough",
+        "description": "We check every floor with you before leaving, so nothing is missed."
+      }
+    ],
+    "statsTitle": "TRUSTED FOR SPOTLESS VILLAS",
+    "statsHighlight": "SPOTLESS VILLAS",
+    "stats": [
+      {
+        "value": "800+",
+        "label": "Villas Cleaned"
+      },
+      {
+        "value": "6-10 Hrs",
+        "label": "Per Villa"
+      },
+      {
+        "value": "4-8",
+        "label": "Crew Members"
+      },
+      {
+        "value": "4.8",
+        "label": "Average Rating"
+      }
+    ],
+    "bannerEyebrow": "Villa Cleaning",
+    "bannerTitle": "Every Floor, Every Corner",
+    "bannerHighlight": "Every Corner",
+    "bannerDescription": "Move-ins, festivals, family events or a long-closed farmhouse — cleaned and ready in a day.",
+    "areasTitle": "Villa Cleaning Areas in Ghaziabad",
+    "areasHighlight": "Ghaziabad",
+    "areasDescription": "Villa, bungalow and farmhouse deep cleaning across Ghaziabad, Noida and Delhi NCR.",
+    "areas": [
+      "Indirapuram",
+      "Vaishali",
+      "Kaushambi",
+      "Raj Nagar",
+      "Crossing Republik",
+      "Sahibabad",
+      "Nehru Nagar",
+      "Rajnagar Extension"
+    ],
+    "status": "ACTIVE"
+  }
+]
