@@ -14,6 +14,8 @@ describe('Menu Access grants', () => {
     expect(menuGrantScope(['Service Call Section::Home Appliance'], 'customers', 'edit')).toBe('ALL');
     expect(menuGrantScope(['Operations::Dispatch Board'], 'serviceRequests', 'assign')).toBe('ALL');
     expect(menuGrantScope(['Operations::Service Requests'], 'serviceRequests', 'assign')).toBeUndefined();
+    expect(menuGrantScope(['Vendor App::App Updates'], 'config', 'manageSettings')).toBe('ALL');
+    expect(menuGrantScope(['Vendor App::App Themes', 'Customer App::App Themes'], 'config', 'manageSettings')).toBeUndefined();
   });
 
   it('gives nothing without a list, for Dashboard alone, or for Menu Access', () => {

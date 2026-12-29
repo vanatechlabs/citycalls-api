@@ -1,4 +1,5 @@
 import { Schema, model, Document, Types } from 'mongoose';
+import type { SceneClip, ThemeGraphics } from '../customer-app/storefront/themeGraphics';
 
 // Last known position of every field user (employee or vendor technician).
 // One row per user, overwritten on each live-location ping — the office's
@@ -90,6 +91,11 @@ export interface IVendorAppBanner {
 export const VENDOR_THEME_MODES = ['SAME_AS_CUSTOMER', 'PICK', 'OFF'] as const;
 export type VendorThemeMode = (typeof VENDOR_THEME_MODES)[number];
 
+// 3D look of those festivals here: as set on each theme, one look of the
+// partner app's own for every festival, or none.
+export const VENDOR_GRAPHICS_MODES = ['SAME_AS_THEME', 'CUSTOM', 'OFF'] as const;
+export type VendorGraphicsMode = (typeof VENDOR_GRAPHICS_MODES)[number];
+
 export interface IVendorAppConfig extends Document {
   key: 'default';
   acceptMinutes?: number;
@@ -101,6 +107,10 @@ export interface IVendorAppConfig extends Document {
   // as they are, only the ones picked here, or none.
   themeMode: VendorThemeMode;
   themeKeys: string[];
+  graphicsMode: VendorGraphicsMode;
+  graphics?: ThemeGraphics;
+  // The own look filmed for each festival, by theme key.
+  graphicsClips: (SceneClip & { key: string })[];
   updatedBy?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -125,6 +135,9 @@ const vendorAppConfigSchema = new Schema<IVendorAppConfig>(
     ],
     themeMode: { type: String, enum: VENDOR_THEME_MODES, default: 'SAME_AS_CUSTOMER' },
     themeKeys: { type: [String], default: [] },
+    graphicsMode: { type: String, enum: VENDOR_GRAPHICS_MODES, default: 'SAME_AS_THEME' },
+    graphics: { type: Schema.Types.Mixed },
+    graphicsClips: { type: Schema.Types.Mixed, default: [] },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true },

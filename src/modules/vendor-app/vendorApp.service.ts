@@ -1,8 +1,9 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { Types } from 'mongoose';
-import { FieldLocationModel, VendorSignupModel, VendorAppConfigModel, IVendorAppBanner, VendorThemeMode } from './vendorApp.model';
-import { getPublicStorefront } from '../customer-app/storefront/storefront.service';
+import { FieldLocationModel, VendorSignupModel, VendorAppConfigModel, IVendorAppBanner, VendorGraphicsMode, VendorThemeMode } from './vendorApp.model';
+import { getPublicStorefront, phoneGraphics } from '../customer-app/storefront/storefront.service';
+import type { SceneClip, ThemeGraphics } from '../customer-app/storefront/themeGraphics';
 import { getOrCreateVendorAppConfig, refreshVendorAppConfigCache } from './vendorAppConfig';
 import { EmployeeModel } from '../employees/employees.model';
 import { VendorModel, VendorTechnicianModel, KYC_ITEMS, KycItem, KycStatus } from '../vendors/vendors.model';
@@ -641,6 +642,7 @@ export async function getVendorAppConfigForAdmin() {
 export async function updateVendorAppConfig(input: {
   acceptMinutes?: number | null; supportPhone?: string; supportWhatsapp?: string; signupsOpen?: boolean;
   banners?: Omit<IVendorAppBanner, '_id'>[]; themeMode?: VendorThemeMode; themeKeys?: string[];
+  graphicsMode?: VendorGraphicsMode; graphics?: ThemeGraphics; graphicsClips?: (SceneClip & { key: string })[];
 }, actor: AccessTokenPayload) {
   await getOrCreateVendorAppConfig();
   const set: Record<string, unknown> = { updatedBy: actor.sub };
@@ -653,6 +655,9 @@ export async function updateVendorAppConfig(input: {
   if (input.banners) set.banners = input.banners.map((b, i) => ({ ...b, order: b.order ?? i }));
   if (input.themeMode !== undefined) set.themeMode = input.themeMode;
   if (input.themeKeys !== undefined) set.themeKeys = [...new Set(input.themeKeys)];
+  if (input.graphicsMode !== undefined) set.graphicsMode = input.graphicsMode;
+  if (input.graphics !== undefined) set.graphics = input.graphics;
+  if (input.graphicsClips !== undefined) set.graphicsClips = input.graphicsClips;
   const config = await VendorAppConfigModel.findOneAndUpdate(
     { key: 'default' },
     { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
@@ -681,13 +686,23 @@ export async function getVendorAppConfigForApp() {
  */
 export async function getPublicVendorAppTheme(now = new Date()) {
   const [config, storefront] = await Promise.all([
-    VendorAppConfigModel.findOne({ key: 'default' }).select('themeMode themeKeys').lean(),
+    VendorAppConfigModel.findOne({ key: 'default' }).select('themeMode themeKeys graphicsMode graphics graphicsClips').lean(),
     getPublicStorefront(now),
   ]);
   const mode: VendorThemeMode = config?.themeMode ?? 'SAME_AS_CUSTOMER';
   const picked = new Set(config?.themeKeys ?? []);
   const festivals = mode === 'OFF' ? [] : mode === 'PICK' ? storefront.festivals.filter((f) => picked.has(f.id)) : storefront.festivals;
-  return { mode, festivals, autoFestivals: false, serverTime: now.toISOString() };
+  const graphicsMode: VendorGraphicsMode = config?.graphicsMode ?? 'SAME_AS_THEME';
+  const own = config?.graphics;
+  const dressed = festivals.map(({ graphics, ...festival }) => {
+    if (graphicsMode === 'OFF' || (graphicsMode === 'CUSTOM' && !own?.enabled)) return festival;
+    // A festival added after the own look was saved has no clip in it yet, so
+    // it keeps the theme's.
+    const clip = graphicsMode === 'CUSTOM' ? config?.graphicsClips?.find((c) => c.key === festival.id) : undefined;
+    const look = clip && own ? phoneGraphics(clip, own) : graphics;
+    return look ? { ...festival, graphics: look } : festival;
+  });
+  return { mode, festivals: dressed, autoFestivals: false, serverTime: now.toISOString() };
 }
 
 /** Public: lets the login screen show or hide "Become a partner". */

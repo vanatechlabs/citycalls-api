@@ -64,6 +64,7 @@ const API_MENUS: { prefix: string; keys: string[] }[] = [
   { prefix: '/sub-branches', keys: ['Organization::Sub-Branches'] },
   { prefix: '/teams', keys: ['Organization::Teams', 'Vendor App::Teams'] },
   { prefix: '/vendor-app', keys: ['Vendor App::*'] },
+  { prefix: '/app-releases', keys: ['Customer App::App Updates', 'Vendor App::App Updates'] },
   { prefix: '/campaigns', keys: ['Communications::Campaigns'] },
   { prefix: '/notification-templates', keys: ['Communications::Templates'] },
   { prefix: '/ai/settings', keys: ['Analytics & Intelligence::AI Settings'] },

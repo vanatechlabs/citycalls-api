@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { KYC_ITEMS, KYC_STATUSES } from '../vendors/vendors.model';
-import { VENDOR_SIGNUP_STATUSES } from './vendorApp.model';
+import { sceneClipSchema } from '../customer-app/storefront/storefront.validation';
+import { themeGraphicsSchema } from '../customer-app/storefront/themeGraphics';
+import { VENDOR_GRAPHICS_MODES, VENDOR_SIGNUP_STATUSES } from './vendorApp.model';
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 const mobile = z.string().trim().regex(/^[6-9]\d{9}$/, 'Enter a 10-digit mobile number');
@@ -82,6 +84,9 @@ export const updateConfigSchema = z.object({
   banners: z.array(bannerSchema).max(8).optional(),
   themeMode: z.enum(['SAME_AS_CUSTOMER', 'PICK', 'OFF']).optional(),
   themeKeys: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+  graphicsMode: z.enum(VENDOR_GRAPHICS_MODES).optional(),
+  graphics: themeGraphicsSchema.optional(),
+  graphicsClips: z.array(sceneClipSchema.extend({ key: z.string().trim().min(1).max(80) })).max(50).optional(),
 });
 
 export const bulkApproveSchema = z.object({

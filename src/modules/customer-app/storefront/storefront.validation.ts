@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_THEME_ITEMS, STORE_EFFECTS, STORE_ITEM_MOTIONS, STORE_ITEM_SIZES, STORE_ITEM_SPOTS, STORE_THEME_BASES, STORE_THEME_COLOR_KEYS } from './storefront.model';
+import { themeGraphicsSchema } from './themeGraphics';
 
 const hex = z.string().trim().regex(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/, 'Use a colour like #1A2B3C');
 const text = (max: number) => z.string().trim().max(max);
@@ -82,6 +83,16 @@ const themeItemSchema = z.object({
   size: z.enum(STORE_ITEM_SIZES).default('md'),
 });
 
+// The 3D look as phones get it. Phones never draw the scene themselves: the
+// admin films it into a short looping picture when the look is saved.
+export const sceneClipSchema = z.object({
+  image: imageRef,
+  // What the clip was made from, so the admin knows when to film it again.
+  look: z.string().max(80),
+  // Colour matrix (5 × 4, as Flutter's ColorFilter.matrix) for the header photos.
+  tint: z.array(z.number().min(-1000).max(1000)).length(20).optional(),
+});
+
 const themeFields = {
   key: slug,
   name: text(60).min(2),
@@ -91,6 +102,8 @@ const themeFields = {
   eyebrow: text(60).optional(),
   effects: z.array(z.enum(STORE_EFFECTS)).max(STORE_EFFECTS.length).default([]),
   items: z.array(themeItemSchema).max(MAX_THEME_ITEMS, `At most ${MAX_THEME_ITEMS} items`).default([]),
+  graphics: themeGraphicsSchema.optional(),
+  graphicsClip: sceneClipSchema.optional(),
   festive: z.boolean().default(false),
   isDefault: z.boolean().default(false),
   active: z.boolean().default(true),

@@ -5,6 +5,7 @@ describe('Menu access API guard', () => {
     expect(menusForApiPath('/websites/city-calls/home-page/hero-carousel/slides/abc')).toEqual(['Website Section::Hero Carousel']);
     expect(menusForApiPath('/registrations/123/transition')).toEqual(['Service Call Section::*', 'Help Now Call Section::*']);
     expect(menusForApiPath('/ai/settings')).toEqual(['Analytics & Intelligence::AI Settings']);
+    expect(menusForApiPath('/app-releases/uploads/x/part')).toEqual(['Customer App::App Updates', 'Vendor App::App Updates']);
   });
 
   it('leaves unmapped and personal APIs open', () => {

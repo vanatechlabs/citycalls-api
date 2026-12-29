@@ -48,6 +48,8 @@ const MENU_GRANTS: { key: string; module: string; actions: string[] }[] = [
   { key: 'Quality Assurance::Reopen Requests', module: 'happyCalls', actions: USE },
   { key: 'Quality Assurance::Complaints', module: 'complaints', actions: USE },
   { key: 'Communications::Templates', module: 'config', actions: SETTINGS },
+  { key: 'Customer App::App Updates', module: 'config', actions: SETTINGS },
+  { key: 'Vendor App::App Updates', module: 'config', actions: SETTINGS },
   { key: 'Analytics & Intelligence::Reports', module: 'reports', actions: ['view', 'export'] },
   { key: 'Analytics & Intelligence::AI Settings', module: 'ai', actions: ['view', 'create', 'manageSettings'] },
   { key: 'System & Data::Audit Logs', module: 'config', actions: SETTINGS },

@@ -1,8 +1,9 @@
 import mongoose from 'mongoose';
 import { ConflictError, NotFoundError } from '../../../lib/errors';
 import { IStorefrontTheme, StorefrontConfigModel, StorefrontThemeModel, STORE_THEME_COLOR_KEYS } from './storefront.model';
+import type { SceneClip, ThemeGraphics } from './themeGraphics';
 
-type ThemeInput = Partial<Pick<IStorefrontTheme, 'key' | 'name' | 'base' | 'header' | 'colors' | 'eyebrow' | 'effects' | 'items' | 'festive' | 'isDefault' | 'active' | 'priority'>> & {
+type ThemeInput = Partial<Pick<IStorefrontTheme, 'key' | 'name' | 'base' | 'header' | 'colors' | 'eyebrow' | 'effects' | 'items' | 'graphics' | 'graphicsClip' | 'festive' | 'isDefault' | 'active' | 'priority'>> & {
   startsAt?: Date | null;
   endsAt?: Date | null;
 };
@@ -132,6 +133,11 @@ export async function deleteTheme(id: string) {
   await theme.deleteOne();
 }
 
+/** The 3D look as the apps read it: the clip, its place, and the photo colours. */
+export function phoneGraphics(clip: SceneClip, graphics: ThemeGraphics) {
+  return { image: clip.image, place: graphics.place, ...(clip.tint ? { tint: clip.tint } : {}) };
+}
+
 /** The JSON shape the customer app's StoreTheme.fromJson reads. */
 function themeJson(theme: IStorefrontTheme) {
   const colors = Object.fromEntries(STORE_THEME_COLOR_KEYS.flatMap((key) => (theme.colors?.[key] ? [[key, theme.colors[key]]] : [])));
@@ -144,6 +150,7 @@ function themeJson(theme: IStorefrontTheme) {
     eyebrow: theme.eyebrow ?? null,
     effects: theme.effects ?? [],
     items: theme.items ?? [],
+    ...(theme.graphics?.enabled && theme.graphicsClip ? { graphics: phoneGraphics(theme.graphicsClip, theme.graphics) } : {}),
     festive: theme.festive,
     ...(theme.startsAt ? { startsAt: theme.startsAt.toISOString() } : {}),
     ...(theme.endsAt ? { endsAt: theme.endsAt.toISOString() } : {}),

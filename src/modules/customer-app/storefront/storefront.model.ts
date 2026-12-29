@@ -1,4 +1,5 @@
 import { Document, Schema, Types, model } from 'mongoose';
+import type { SceneClip, ThemeGraphics } from './themeGraphics';
 
 export const STORE_EFFECTS = [
   'snow', 'stars', 'fairyLights', 'confetti', 'tricolor', 'sparkles',
@@ -52,6 +53,9 @@ export interface IStorefrontTheme extends Document {
   eyebrow?: string;
   effects: StoreEffect[];
   items: StoreThemeItem[];
+  /** 3D look; missing on themes saved before it existed. */
+  graphics?: ThemeGraphics;
+  graphicsClip?: SceneClip;
   festive: boolean;
   isDefault: boolean;
   active: boolean;
@@ -89,6 +93,9 @@ const themeSchema = new Schema<IStorefrontTheme>(
       ],
       default: [],
     },
+    // Checked by themeGraphicsSchema on the way in.
+    graphics: { type: Schema.Types.Mixed },
+    graphicsClip: { type: Schema.Types.Mixed },
     festive: { type: Boolean, default: false },
     isDefault: { type: Boolean, default: false },
     active: { type: Boolean, default: true },
