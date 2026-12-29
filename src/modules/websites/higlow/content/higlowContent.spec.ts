@@ -49,7 +49,7 @@ export const HIGLOW_SECTIONS: SectionSpec[] = [
     key: 'settings',
     label: 'Footer',
     group: 'Settings',
-    description: 'Everything in the website footer — the banner on top, text, links, contact details, app links and the copyright line. Phone, email, address and hours also show on the contact page and the floating buttons.',
+    description: 'Everything in the website footer — the banner on top, text, links, contact details, app links and the copyright line. Phone, email, addresses and hours also show on the contact page and the floating buttons.',
     fields: [
       { key: 'ctaEyebrow', label: 'Banner — Small Text', type: 'text', max: 60 },
       { key: 'ctaHeading', label: 'Banner — Heading', type: 'text', max: 100, required: true },
@@ -57,6 +57,13 @@ export const HIGLOW_SECTIONS: SectionSpec[] = [
       { key: 'tagline', label: 'Tagline', type: 'text', max: 120, required: true },
       { key: 'description', label: 'Text Under the Logo', type: 'textarea', max: 400, rows: 2 },
       { key: 'exploreHeading', label: 'Links Column — Heading', type: 'text', max: 40, required: true },
+      {
+        key: 'exploreLinks', label: 'Links Column — Links', type: 'list', itemLabel: 'Link', titleKey: 'label', maxItems: 12,
+        fields: [
+          { key: 'label', label: 'Label', type: 'text', max: 60, required: true },
+          { key: 'href', label: 'URL / Path', type: 'text', max: 500, required: true, hint: 'Starts with /, # or https://' },
+        ],
+      },
       { key: 'servicesHeading', label: 'Services Column — Heading', type: 'text', max: 40, required: true },
       {
         key: 'services', label: 'Services Column — Services', type: 'list', itemLabel: 'Service', titleKey: 'service', maxItems: 12,
@@ -66,7 +73,7 @@ export const HIGLOW_SECTIONS: SectionSpec[] = [
       { key: 'phone', label: 'Phone (as shown)', type: 'text', max: 30, required: true, placeholder: '+91 74288 08884' },
       { key: 'whatsapp', label: 'WhatsApp Number', type: 'text', max: 15, required: true, hint: 'Digits with country code, e.g. 917428808884.' },
       { key: 'email', label: 'Email', type: 'text', max: 120, required: true },
-      { key: 'address', label: 'Salon Address', type: 'textarea', max: 300, rows: 2, required: true },
+      { key: 'addresses', label: 'Addresses', type: 'strings', itemLabel: 'Address', max: 200, maxItems: 4, hint: 'Up to 4. The first one is shown on the contact page map.' },
       { key: 'hours', label: 'Opening Hours', type: 'text', max: 80, required: true },
       { key: 'instagram', label: 'Instagram Link', type: 'text', max: 300 },
       { key: 'facebook', label: 'Facebook Link', type: 'text', max: 300 },

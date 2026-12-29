@@ -6,6 +6,32 @@
     "tagline": "beauty & salon …by CityCalls",
     "description": "Hair, skin, nails, makeup & bridal — at your home. Book online in a minute.",
     "exploreHeading": "Explore",
+    "exploreLinks": [
+      {
+        "label": "Home",
+        "href": "/"
+      },
+      {
+        "label": "About",
+        "href": "/about"
+      },
+      {
+        "label": "Services",
+        "href": "/services"
+      },
+      {
+        "label": "Gallery",
+        "href": "/gallery"
+      },
+      {
+        "label": "Blogs",
+        "href": "/blogs"
+      },
+      {
+        "label": "Contact",
+        "href": "/contact"
+      }
+    ],
     "servicesHeading": "Services",
     "services": [
       {
@@ -34,7 +60,9 @@
     "phone": "+91 74288 08884",
     "whatsapp": "917428808884",
     "email": "hello@citycalls.in",
-    "address": "Raj Nagar, Ghaziabad, Uttar Pradesh 201002",
+    "addresses": [
+      "Raj Nagar, Ghaziabad, Uttar Pradesh 201002"
+    ],
     "hours": "Mon – Sun · 10:00 AM – 9:00 PM",
     "instagram": "https://instagram.com/",
     "facebook": "https://facebook.com/",

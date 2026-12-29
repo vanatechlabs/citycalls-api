@@ -11,8 +11,17 @@ type SectionDoc = { _id: unknown; key: string; content: Content; updatedBy?: Act
 const DEFAULT_CONTENT = DEFAULTS as Record<string, Content>;
 export const higlowDefault = (key: string): Content => structuredClone(DEFAULT_CONTENT[key] ?? {});
 
+// Footer saved before it had a list of addresses: one "address" box, often
+// with several addresses on their own lines — each line becomes an address.
+export function upgradeSaved(key: string, saved: Content): Content {
+  if (key !== 'settings' || Array.isArray(saved.addresses) || typeof saved.address !== 'string') return saved;
+  const { address, ...rest } = saved;
+  const addresses = address.split(/\r?\n/).map((line) => line.trim().replace(/\s+/g, ' ').slice(0, 200)).filter(Boolean).slice(0, 4);
+  return { ...rest, ...(addresses.length && { addresses }) };
+}
+
 // A saved section with any field added since it was saved filled from the defaults.
-const withDefaults = (key: string, saved: Content): Content => ({ ...higlowDefault(key), ...saved });
+const withDefaults = (key: string, saved: Content): Content => ({ ...higlowDefault(key), ...upgradeSaved(key, saved) });
 
 // The old combined "About Page" section (values, journey, team) became three
 // sections; anything saved in it is where those start from.

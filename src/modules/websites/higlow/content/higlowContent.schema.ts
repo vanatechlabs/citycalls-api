@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { FieldSpec, SectionSpec } from './higlowContent.spec';
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const LINK_OK = (href: string) => href.startsWith('/') || href.startsWith('#') || /^https?:\/\//i.test(href);
 
 function fieldSchema(field: FieldSpec): z.ZodTypeAny {
   switch (field.type) {
@@ -52,6 +53,13 @@ function crossChecks(key: string, content: Record<string, unknown>): Issue[] {
   if (key === 'locations') {
     const cities = content.cities as { slug: string }[];
     for (const dup of duplicates(cities.map((c) => c.slug))) issues.push({ path: ['cities'], message: `City slug "${dup}" is used twice` });
+  }
+  if (key === 'settings') {
+    const links = content.exploreLinks as { href: string }[];
+    links.forEach((link, i) => {
+      if (!LINK_OK(link.href)) issues.push({ path: ['exploreLinks', i, 'href'], message: 'Link must start with /, # or https://' });
+    });
+    if (!(content.addresses as string[]).length) issues.push({ path: ['addresses'], message: 'Add at least one address' });
   }
   if (key === 'subLocations') {
     const areas = content.areas as { city: string; slug: string }[];
