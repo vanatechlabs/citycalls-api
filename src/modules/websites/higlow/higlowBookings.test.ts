@@ -57,6 +57,25 @@ describe('HiGlow booking', () => {
     expect(createHiGlowBookingSchema.safeParse({ ...validBooking, price: 1 }).success).toBe(false);
   });
 
+  it('accepts an exact time between 6 AM and 10 PM, still ahead if today', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-29T12:00:00+05:30'));
+    try {
+      const tomorrow = { ...validBooking, preferredDate: '2026-12-30' };
+      for (const time of ['06:00 AM', '7:30 AM', '11:45 AM', '12:15 PM', '10:00 PM']) {
+        expect(createHiGlowBookingSchema.safeParse({ ...tomorrow, timeSlot: time }).success).toBe(true);
+      }
+      for (const time of ['05:45 AM', '10:15 PM', '13:00 PM', '11:00', '11:60 AM', '12:00 am']) {
+        expect(createHiGlowBookingSchema.safeParse({ ...tomorrow, timeSlot: time }).success).toBe(false);
+      }
+      const today = { ...validBooking, preferredDate: '2026-12-29' };
+      expect(createHiGlowBookingSchema.safeParse({ ...today, timeSlot: '01:30 PM' }).success).toBe(true);
+      const past = createHiGlowBookingSchema.safeParse({ ...today, timeSlot: '11:00 AM' });
+      expect(past.success ? [] : past.error.issues.map((i) => i.message)).toEqual(['That time has already passed today — pick a later time']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('makes a salon visit call at the salon, a home visit at the customer, grouped by category', async () => {
     const quote = await quoteHiGlowBooking('gold-facial');
     const payment = { mode: 'AFTER_SERVICE' as const, status: 'TO_COLLECT' as const, subtotal: 1499, discount: 0, amount: 1499 };

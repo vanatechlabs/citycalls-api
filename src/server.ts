@@ -15,6 +15,7 @@ import { env } from './config/env';
 import { upgradeRegistrationLifecycle } from './modules/registrations/registrationLifecycle.migration';
 import { grantFormerlyAlwaysShownMenus, renameMenuAccessKeys } from './modules/users/menuAccessRename.migration';
 import { mergeSofaCleaningIntoHomeCleaning } from './modules/websites/city-calls/navbar/sofaCleaningMerge.migration';
+import { addPropertyCleaningLinks } from './modules/websites/city-calls/navbar/propertyCleaningLinks.migration';
 import { backfillCustomerProfiles } from './modules/customer-profiles/customerProfile.backfill';
 import { cancelDuplicateActiveInvoices } from './modules/finance/duplicateInvoices.repair';
 import { ensureBootstrapAdmin } from './modules/users/bootstrapAdmin';
@@ -30,6 +31,7 @@ async function main(): Promise<void> {
   await renameMenuAccessKeys();
   await grantFormerlyAlwaysShownMenus();
   await mergeSofaCleaningIntoHomeCleaning();
+  await addPropertyCleaningLinks().catch((error) => console.error('[navbar] property cleaning links failed', error));
   await ensureBootstrapAdmin();
   // Firebase key uploaded in Admin → Notifications (phone pop-ups).
   await loadFirebaseKey().catch((error) => console.error('[firebase-key] load failed', error));
