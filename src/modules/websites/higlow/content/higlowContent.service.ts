@@ -14,6 +14,22 @@ export const higlowDefault = (key: string): Content => structuredClone(DEFAULT_C
 // A saved section with any field added since it was saved filled from the defaults.
 const withDefaults = (key: string, saved: Content): Content => ({ ...higlowDefault(key), ...saved });
 
+// The old combined "About Page" section (values, journey, team) became three
+// sections; anything saved in it is where those start from.
+const LEGACY_ABOUT_KEY = 'aboutPage';
+const FROM_LEGACY_ABOUT: Record<string, string> = { aboutValues: 'values', aboutJourney: 'timeline', aboutTeam: 'team' };
+
+async function legacyAbout(): Promise<Content | undefined> {
+  return (await HiGlowContentSectionModel.findOne({ key: LEGACY_ABOUT_KEY }).select('content').lean<SectionDoc>())?.content;
+}
+
+// What a never-saved section starts as: its defaults, plus its part of the old About Page if saved.
+function startingContent(key: string, legacy?: Content): Content {
+  const field = FROM_LEGACY_ABOUT[key];
+  const carried = field && legacy && Array.isArray(legacy[field]) ? { [field]: legacy[field] } : {};
+  return { ...higlowDefault(key), ...carried };
+}
+
 function specOrThrow(key: string) {
   const spec = sectionSpec(key);
   if (!spec) throw new NotFoundError('Section not found');
@@ -31,7 +47,7 @@ export async function getHiGlowSection(key: string) {
   const existing = await HiGlowContentSectionModel.findOne({ key }).lean<SectionDoc>();
   const doc = existing ?? await HiGlowContentSectionModel.findOneAndUpdate(
     { key },
-    { $setOnInsert: { key, content: higlowDefault(key) } },
+    { $setOnInsert: { key, content: startingContent(key, FROM_LEGACY_ABOUT[key] ? await legacyAbout() : undefined) } },
     { new: true, upsert: true }
   ).lean<SectionDoc>();
   // id: the section's own record — images uploaded in its form are filed under it.
@@ -64,11 +80,12 @@ const CACHE_MS = 30_000;
 
 export async function getHiGlowContent(): Promise<Record<string, Content>> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.content;
-  const docs = await HiGlowContentSectionModel.find({ key: { $in: HIGLOW_SECTION_KEYS } }).select('key content').lean<SectionDoc[]>();
+  const docs = await HiGlowContentSectionModel.find({ key: { $in: [...HIGLOW_SECTION_KEYS, LEGACY_ABOUT_KEY] } }).select('key content').lean<SectionDoc[]>();
   const saved = new Map(docs.map((d) => [d.key, d.content]));
+  const legacy = saved.get(LEGACY_ABOUT_KEY);
   const content = Object.fromEntries(HIGLOW_SECTION_KEYS.map((key) => {
     const value = saved.get(key);
-    return [key, value ? withDefaults(key, value) : higlowDefault(key)];
+    return [key, value ? withDefaults(key, value) : startingContent(key, legacy)];
   }));
   cache = { at: Date.now(), content };
   return content;

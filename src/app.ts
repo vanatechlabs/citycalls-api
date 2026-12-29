@@ -80,6 +80,7 @@ import helpNowSeoRoutes from './modules/websites/help-now/seo/helpNowSeo.routes'
 import higlowBookingsRoutes from './modules/websites/higlow/higlowBookings.routes';
 import higlowContentRoutes from './modules/websites/higlow/content/higlowContent.routes';
 import higlowSeoRoutes from './modules/websites/higlow/seo/higlowSeo.routes';
+import higlowBlogsRoutes from './modules/websites/higlow/blogs/higlowBlogs.routes';
 import cityCallsSeoRoutes from './modules/websites/city-calls/seo/seoMeta.routes';
 import cityCallsBackgroundRoutes from './modules/websites/city-calls/backgrounds/pageBackground.routes';
 import cityCallsParallaxRoutes from './modules/websites/city-calls/parallax/pageParallax.routes';
@@ -189,6 +190,7 @@ export function createApp(): Application {
   app.use('/api/v1', higlowBookingsRoutes);
   app.use('/api/v1', higlowContentRoutes);
   app.use('/api/v1', higlowSeoRoutes);
+  app.use('/api/v1', higlowBlogsRoutes);
   app.use('/api/v1', cityCallsSeoRoutes);
   app.use('/api/v1', cityCallsBackgroundRoutes);
   app.use('/api/v1', cityCallsParallaxRoutes);

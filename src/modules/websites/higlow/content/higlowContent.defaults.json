@@ -511,7 +511,61 @@
       }
     ]
   },
-  "aboutPage": {
+  "aboutHero": {
+    "eyebrow": "About Us",
+    "titleWhite": "The HiGlow",
+    "titleGold": "Story",
+    "subtitle": "A decade of artistry, hospitality and unwavering attention to detail.",
+    "image": "/assets/banner/aboutbg.jpg"
+  },
+  "aboutStory": {
+    "visible": true,
+    "image": "/assets/about-interior.jpg",
+    "imageAlt": "Inside the HiGlow salon in Raj Nagar, Ghaziabad",
+    "statNumber": "10+",
+    "statLabel": "Years of Artistry",
+    "eyebrow": "Our Story",
+    "headingLine1": "Built on artistry,",
+    "headingLine2": "refined by time",
+    "highlight": "time",
+    "lead": "A studio born from love for craft.",
+    "paragraphs": [
+      "HiGlow began as a quiet dream — to build a sanctuary where women could feel pampered, understood and genuinely transformed. A decade later, we are one of the most loved luxury salons in the country.",
+      "Our team is trained internationally, our products are sourced globally, and our standards stay obsessively local — to you."
+    ],
+    "buttonLabel": "Our Services",
+    "buttonLink": "/services"
+  },
+  "aboutMission": {
+    "visible": true,
+    "eyebrow": "What Drives Us",
+    "cards": [
+      {
+        "tag": "Our Mission",
+        "titleLine1": "The art of",
+        "titleGold": "celebration",
+        "text": "To celebrate every woman through the art of beauty, blending world-class technique with warm, intentional hospitality.",
+        "image": "/assets/gallery-4.jpg",
+        "letter": "M",
+        "icon": "shield"
+      },
+      {
+        "tag": "Our Vision",
+        "titleLine1": "Luxury,",
+        "titleGold": "redefined",
+        "text": "To redefine what luxury beauty feels like in India — intimate, inclusive, and quietly opulent.",
+        "image": "/assets/gallery-5.jpg",
+        "letter": "V",
+        "icon": "eye"
+      }
+    ]
+  },
+  "aboutValues": {
+    "visible": true,
+    "eyebrow": "Brand Values",
+    "heading": "Crafted With Intention",
+    "highlight": "Intention",
+    "subtitle": "Every visit. Every detail. Every time.",
     "values": [
       {
         "title": "Excellence",
@@ -529,7 +583,14 @@
         "title": "Mastery",
         "text": "Decades of combined training across hair, skin, makeup and nails."
       }
-    ],
+    ]
+  },
+  "aboutJourney": {
+    "visible": true,
+    "eyebrow": "Our Journey",
+    "heading": "A Decade Of Beauty",
+    "highlight": "Beauty",
+    "subtitle": "From a single chair to a city institution.",
     "timeline": [
       {
         "year": "2014",
@@ -561,7 +622,14 @@
         "text": "Launching our luxury bridal couture and editorial division.",
         "image": "/assets/gallery-6.jpg"
       }
-    ],
+    ]
+  },
+  "aboutTeam": {
+    "visible": true,
+    "eyebrow": "Meet The Team",
+    "heading": "Artists Behind The Magic",
+    "highlight": "The Magic",
+    "subtitle": "Each hand. Each eye. Each vision — curated.",
     "team": [
       {
         "name": "Aanya Sharma",
@@ -588,6 +656,34 @@
         "image": "/assets/team-4.jpg"
       }
     ]
+  },
+  "servicesHero": {
+    "eyebrow": "Our Services",
+    "titleWhite": "Luxury,",
+    "titleGold": "Service By Service",
+    "subtitle": "Transparent pricing. Premium products. Senior artistry.",
+    "image": "/assets/banner/servicesbg.jpg"
+  },
+  "galleryHero": {
+    "eyebrow": "Gallery",
+    "titleWhite": "Moments In",
+    "titleGold": "Gold",
+    "subtitle": "",
+    "image": "/assets/banner/gallerybg.jpg"
+  },
+  "contactHero": {
+    "eyebrow": "Get In Touch",
+    "titleWhite": "Let's Plan Your",
+    "titleGold": "Visit",
+    "subtitle": "",
+    "image": "/assets/banner/contactbg.jpg"
+  },
+  "blogsHero": {
+    "eyebrow": "Insights & Trends",
+    "titleWhite": "The HiGlow",
+    "titleGold": "Journal",
+    "ghostWord": "Journal",
+    "subtitle": "Notes on beauty rituals, seasonal trends and the craft behind every appointment — written by the HiGlow team."
   },
   "catalog": {
     "categories": [

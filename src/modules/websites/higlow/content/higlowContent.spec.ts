@@ -18,7 +18,7 @@ export type FieldSpec = { key: string; label: string; hint?: string } & (
 export interface SectionSpec {
   key: string;
   label: string;
-  group: 'Home Page' | 'Services' | 'Location Pages' | 'Pages' | 'Settings';
+  group: 'Home Page' | 'About Page' | 'Services' | 'Location Pages' | 'Pages' | 'Settings';
   description: string;
   fields: FieldSpec[];
 }
@@ -34,6 +34,14 @@ const seo: FieldSpec[] = [
   { key: 'seoDescription', label: 'SEO Description', type: 'textarea', max: 320, rows: 2, hint: 'Leave empty for the automatic description.' },
 ];
 const active: FieldSpec = { key: 'active', label: 'Active', type: 'boolean' };
+// A page's top banner: small text, a white + gold title, a line under it and the image.
+const pageHero: FieldSpec[] = [
+  { key: 'eyebrow', label: 'Small Text Above the Title', type: 'text', max: 60 },
+  { key: 'titleWhite', label: 'Title — White Part', type: 'text', max: 60, required: true },
+  { key: 'titleGold', label: 'Title — Gold Part', type: 'text', max: 60, hint: 'Shown after the white part, in gold.' },
+  { key: 'subtitle', label: 'Line Under the Title', type: 'textarea', max: 200, rows: 2 },
+  { key: 'image', label: 'Banner Image', type: 'image' },
+];
 
 export const HIGLOW_SECTIONS: SectionSpec[] = [
   {
@@ -340,11 +348,68 @@ export const HIGLOW_SECTIONS: SectionSpec[] = [
     ],
   },
   {
-    key: 'aboutPage',
-    label: 'About Page',
-    group: 'Pages',
-    description: 'Values, journey (timeline) and team on the About page.',
+    key: 'aboutHero',
+    label: 'About Hero',
+    group: 'About Page',
+    description: 'The banner at the top of the About page — image, small text, title and the line under it.',
+    fields: pageHero,
+  },
+  {
+    key: 'aboutStory',
+    label: 'Our Story',
+    group: 'About Page',
+    description: 'The photo with the "10+ Years" badge, the "Our Story" heading, its lines and the button beside it.',
     fields: [
+      visible,
+      { key: 'image', label: 'Photo', type: 'image' },
+      { key: 'imageAlt', label: 'Photo Description (alt text)', type: 'text', max: 120 },
+      { key: 'statNumber', label: 'Badge Number', type: 'text', max: 10, placeholder: '10+' },
+      { key: 'statLabel', label: 'Badge Text', type: 'text', max: 40, placeholder: 'Years of Artistry' },
+      eyebrow,
+      { key: 'headingLine1', label: 'Heading — First Line', type: 'text', max: 60, required: true },
+      { key: 'headingLine2', label: 'Heading — Second Line', type: 'text', max: 60 },
+      { key: 'highlight', label: 'Highlight Text', type: 'text', max: 40, hint: 'Part of the second line shown in gold italics.' },
+      { key: 'lead', label: 'Quote Line', type: 'text', max: 140 },
+      { key: 'paragraphs', label: 'Paragraphs', type: 'strings', itemLabel: 'Paragraph', max: 700, maxItems: 4 },
+      { key: 'buttonLabel', label: 'Button Text', type: 'text', max: 40 },
+      { key: 'buttonLink', label: 'Button Link', type: 'text', max: 200, placeholder: '/services' },
+    ],
+  },
+  {
+    key: 'aboutMission',
+    label: 'Mission & Vision',
+    group: 'About Page',
+    description: 'The "What Drives Us" cards — each with its photo, label, title and text.',
+    fields: [
+      visible, eyebrow,
+      {
+        key: 'cards', label: 'Cards', type: 'list', itemLabel: 'Card', titleKey: 'tag', maxItems: 4,
+        fields: [
+          { key: 'tag', label: 'Label', type: 'text', max: 40, required: true },
+          { key: 'titleLine1', label: 'Title — First Line', type: 'text', max: 40, required: true },
+          { key: 'titleGold', label: 'Title — Gold Line', type: 'text', max: 40 },
+          { key: 'text', label: 'Text', type: 'textarea', max: 300, rows: 3 },
+          { key: 'image', label: 'Background Photo (on hover)', type: 'image' },
+          { key: 'letter', label: 'Big Faded Letter', type: 'text', max: 2 },
+          {
+            key: 'icon', label: 'Icon', type: 'select',
+            options: [
+              { value: 'shield', label: 'Shield' }, { value: 'target', label: 'Target' }, { value: 'heart', label: 'Heart' },
+              { value: 'sparkles', label: 'Sparkles' }, { value: 'star', label: 'Star' }, { value: 'eye', label: 'Eye' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'aboutValues',
+    label: 'Our Values',
+    group: 'About Page',
+    description: 'The "Crafted With Intention" brand values.',
+    fields: [
+      visible, eyebrow, heading, highlight,
+      { key: 'subtitle', label: 'Line Under the Heading', type: 'text', max: 120 },
       {
         key: 'values', label: 'Values', type: 'list', itemLabel: 'Value', titleKey: 'title', maxItems: 8,
         fields: [
@@ -352,17 +417,37 @@ export const HIGLOW_SECTIONS: SectionSpec[] = [
           { key: 'text', label: 'Text', type: 'textarea', max: 200, rows: 2 },
         ],
       },
+    ],
+  },
+  {
+    key: 'aboutJourney',
+    label: 'Our Journey',
+    group: 'About Page',
+    description: 'The year-by-year timeline, each milestone with its photo.',
+    fields: [
+      visible, eyebrow, heading, highlight,
+      { key: 'subtitle', label: 'Line Under the Heading', type: 'text', max: 120 },
       {
-        key: 'timeline', label: 'Journey', type: 'list', itemLabel: 'Milestone', titleKey: 'year', maxItems: 12,
+        key: 'timeline', label: 'Milestones', type: 'list', itemLabel: 'Milestone', titleKey: 'year', maxItems: 12,
         fields: [
           { key: 'year', label: 'Year', type: 'text', max: 10, required: true },
           { key: 'title', label: 'Title', type: 'text', max: 80, required: true },
           { key: 'text', label: 'Text', type: 'textarea', max: 200, rows: 2 },
-          { key: 'image', label: 'Image', type: 'image' },
+          { key: 'image', label: 'Photo', type: 'image' },
         ],
       },
+    ],
+  },
+  {
+    key: 'aboutTeam',
+    label: 'Our Team',
+    group: 'About Page',
+    description: 'The "Artists Behind The Magic" team cards.',
+    fields: [
+      visible, eyebrow, heading, highlight,
+      { key: 'subtitle', label: 'Line Under the Heading', type: 'text', max: 120 },
       {
-        key: 'team', label: 'Team', type: 'list', itemLabel: 'Member', titleKey: 'name', maxItems: 16,
+        key: 'team', label: 'Team Members', type: 'list', itemLabel: 'Member', titleKey: 'name', maxItems: 16,
         fields: [
           { key: 'name', label: 'Name', type: 'text', max: 60, required: true },
           { key: 'role', label: 'Role', type: 'text', max: 80 },
@@ -370,6 +455,40 @@ export const HIGLOW_SECTIONS: SectionSpec[] = [
           { key: 'image', label: 'Photo', type: 'image' },
         ],
       },
+    ],
+  },
+  {
+    key: 'servicesHero',
+    label: 'Services Page Banner',
+    group: 'Pages',
+    description: 'The banner at the top of the Services & Prices page.',
+    fields: pageHero,
+  },
+  {
+    key: 'galleryHero',
+    label: 'Gallery Page Banner',
+    group: 'Pages',
+    description: 'The banner at the top of the Gallery page.',
+    fields: pageHero,
+  },
+  {
+    key: 'contactHero',
+    label: 'Contact Page Banner',
+    group: 'Pages',
+    description: 'The banner at the top of the Contact page.',
+    fields: pageHero,
+  },
+  {
+    key: 'blogsHero',
+    label: 'Blogs Page Banner',
+    group: 'Pages',
+    description: 'The heading at the top of the Blogs page.',
+    fields: [
+      eyebrow,
+      { key: 'titleWhite', label: 'Title — White Part', type: 'text', max: 60, required: true },
+      { key: 'titleGold', label: 'Title — Gold Part', type: 'text', max: 60 },
+      { key: 'ghostWord', label: 'Big Faded Word Behind', type: 'text', max: 20 },
+      { key: 'subtitle', label: 'Line Under the Title', type: 'textarea', max: 240, rows: 2 },
     ],
   },
   {

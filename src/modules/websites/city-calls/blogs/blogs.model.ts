@@ -43,7 +43,7 @@ export interface IBlog extends Document, BlogContent {
   updatedAt: Date;
 }
 
-const blogSchema = new Schema<IBlog>(
+export const blogSchema = new Schema<IBlog>(
   {
     title: { type: String, required: true, trim: true, maxlength: 200 },
     h1Title: { type: String, trim: true, maxlength: 200, default: '' },
