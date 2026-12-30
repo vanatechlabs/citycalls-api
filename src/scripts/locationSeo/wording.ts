@@ -14,6 +14,10 @@ type Question = [question: string, answer: string];
 
 export interface Wording {
   eyebrow: string;
+  // Who the service is for: "homes", "offices and shops".
+  places: string;
+  // The question about getting a slot soon; answered by reach or sameDay.
+  soon: string;
   // First sentence of a page; the first one is the usual one.
   lead: (place: string) => string;
   intros: (area: string) => string[];
@@ -48,6 +52,8 @@ function repairWording(copy: ServiceCopy, short: string): Wording {
   const usually = `Same-day slots are offered when a technician is free nearby, so book early in the day.`;
   return {
     eyebrow: 'Verified Technicians at Home',
+    places: 'homes',
+    soon: `Can I get same-day ${copy.repair} in ${short}?`,
     lead: (place) => `Looking for ${copy.repair} in ${place}? CityCalls sends a verified technician to your home. ${copy.about}`,
     intros: (area) => [
       `Looking for ${copy.repair} in ${area}? CityCalls sends a verified technician to your home. ${copy.about}`,
@@ -112,9 +118,29 @@ function repairWording(copy: ServiceCopy, short: string): Wording {
   };
 }
 
-// What differs between cleaning and pest control.
+// Shared by the services done in any home.
+const AT_HOME = {
+  spot: 'home',
+  slots: 'Same-day slots, ',
+  fast: { title: 'Same Day', subtitle: 'Service' },
+  soon: (repair: string, place: string) => `Can I get same-day ${repair} in ${place}?`,
+  workHeading: 'Work done at your home',
+  reach: {
+    tower: 'Same-day slots are offered when an expert is free nearby, so book early in the day. Please share your society, tower and flat number, and approve the visitor entry in time.',
+    house: 'Same-day slots are offered when an expert is free nearby, so book early in the day. Please share your house number, floor and a landmark.',
+    city: (city: string) => `Same-day slots are offered when an expert is free near you in ${city}, so book early in the day. Share your full address and a landmark to save time.`,
+  },
+  sameDay: (place: string, urgent: string) => [
+    `Often, yes. It depends on who is free near ${place}, so an early call gives you the best chance.`,
+    `Same-day slots are offered when an expert is free nearby. If none is left, we give you the next available time.`,
+    `We try to. ${urgent}`,
+  ],
+};
+
+// What differs between the kinds of service.
 const HOME_WORDS = {
   cleaning: {
+    ...AT_HOME,
     eyebrow: 'Trained Cleaners at Your Home',
     who: 'a trained cleaner',
     team: { title: 'Trained', subtitle: 'Cleaners' },
@@ -129,6 +155,7 @@ const HOME_WORDS = {
     urgent: 'Call in the morning if guests are coming or you are moving in.',
   },
   pest: {
+    ...AT_HOME,
     eyebrow: 'Certified Pest Control at Home',
     who: 'a certified pest control expert',
     team: { title: 'Certified', subtitle: 'Experts' },
@@ -142,39 +169,95 @@ const HOME_WORDS = {
     done: 'the treatment is done',
     urgent: 'Call in the morning if someone at home has an allergy or there is a small baby.',
   },
+  business: {
+    eyebrow: 'Trained Crew, After-hours Slots',
+    who: 'a trained crew',
+    team: { title: 'Trained', subtitle: 'Crew' },
+    brings: 'with the machines and products needed',
+    short: 'A trained crew confirms the price first, then cleans before you open or after you close.',
+    problemsHeading: (item: string) => `What we clean in your ${item}`,
+    problemHeadings: (item: string) => ['What we clean and how', `Where a busy ${item} needs the most care`, `Common ${item} cleaning needs`],
+    details: 'the area, what needs cleaning and a few photos if you have them',
+    check: 'looks at the site and confirms the price',
+    finish: 'The cleaning is done in the hours you choose, and you check the result before paying.',
+    done: 'the cleaning is done',
+    urgent: 'Tell us your opening time and we plan the crew around it.',
+    spot: 'workplace',
+    slots: '',
+    fast: { title: 'After-hours', subtitle: 'Slots' },
+    soon: (repair: string, place: string) => `How soon can I book ${repair} in ${place}?`,
+    workHeading: 'Work done at your premises',
+    reach: {
+      tower: 'It depends on the size of the crew you need, so call a few days ahead if you can. Please share the building name, floor and unit number, and arrange entry for the crew.',
+      house: 'It depends on the size of the crew you need, so call a few days ahead if you can. Please share the shop or plot number and a landmark.',
+      city: (city: string) => `It depends on the area to be cleaned and which crews are free in ${city}, so call a few days ahead if you can. Early-morning, late-evening and Sunday slots can be booked.`,
+    },
+    sameDay: (place: string, urgent: string) => [
+      `Usually within a few days. A small site near ${place} is easier to fit in than a large one, so tell us the area when you call.`,
+      'Call us with the size and the hours you can give us, and we offer the first slot when a full crew is free.',
+      `It depends on the crew size. ${urgent}`,
+    ],
+  },
+  villa: {
+    eyebrow: 'Bigger Crew for Large Homes',
+    who: 'a trained crew',
+    team: { title: 'Crew of', subtitle: '4–8 People' },
+    brings: 'with machines, ladders and marble-safe products',
+    short: 'A crew of 4–8 confirms the price first, then cleans every floor, staircase and terrace.',
+    problemsHeading: (item: string) => `What we clean in your ${item}`,
+    problemHeadings: (item: string) => ['What we clean and how', `Where a ${item} needs the most care`, `Common ${item} cleaning needs`],
+    details: 'the number of floors and rooms, the condition and a few photos if you have them',
+    check: 'looks at the villa and confirms the price',
+    finish: 'The crew cleans floor by floor, and you check every room before paying.',
+    done: 'the cleaning is done',
+    urgent: 'Call early if guests are coming or you are moving in on a fixed date.',
+    spot: 'villa',
+    slots: '',
+    fast: { title: 'Marble', subtitle: 'Care' },
+    soon: (repair: string, place: string) => `How soon can I book ${repair} in ${place}?`,
+    workHeading: 'Work done at your villa',
+    reach: {
+      tower: 'It depends on when a full crew is free, so call a few days ahead if you can. Please share the villa or plot number, and register the crew at the gate.',
+      house: 'It depends on when a full crew is free, so call a few days ahead if you can. Please share the house number, a landmark and where a vehicle can stop.',
+      city: (city: string) => `It depends on when a full crew is free in ${city}, so call a few days ahead if you can. Share the number of floors and rooms to save time.`,
+    },
+    sameDay: (place: string, urgent: string) => [
+      `Usually within a few days. A villa needs a crew of 4–8, so an early call from ${place} gives you more dates to choose from.`,
+      'Give us two dates that suit you, and we confirm the one when a full crew is free.',
+      `It depends on the size of the villa. ${urgent}`,
+    ],
+  },
 };
 
 function homeWording(copy: HomeServiceCopy, short: string): Wording {
   const words = HOME_WORDS[copy.kind];
+  const spot = copy.spot ?? words.spot;
   const { price, promise } = copy;
   const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
-  const usually = `Same-day slots are offered when an expert is free nearby, so book early in the day.`;
   const isVisit = price.subtitle === 'Visit Charge';
   return {
     eyebrow: words.eyebrow,
-    lead: (place) => `Looking for ${copy.repair} in ${place}? CityCalls sends ${words.who} to your home, ${words.brings}. ${copy.about}`,
+    places: copy.places ?? 'homes',
+    soon: words.soon(copy.repair, short),
+    lead: (place) => `Looking for ${copy.repair} in ${place}? CityCalls sends ${words.who} to your ${spot}, ${words.brings}. ${copy.about}`,
     intros: (area) => [
-      `Looking for ${copy.repair} in ${area}? CityCalls sends ${words.who} to your home, ${words.brings}. ${copy.about}`,
-      `${copy.about} In ${area}, ${words.who} from CityCalls does this at your home.`,
+      `Looking for ${copy.repair} in ${area}? CityCalls sends ${words.who} to your ${spot}, ${words.brings}. ${copy.about}`,
+      `${copy.about} In ${area}, ${words.who} from CityCalls does this at your ${spot}.`,
       `CityCalls offers ${copy.repair} in ${area}, at a price you approve first. ${copy.about}`,
-      `Planning ${copy.repair} in ${area}? Tell us about your home and ${words.who} comes to you. ${copy.about}`,
+      `Planning ${copy.repair} in ${area}? Tell us about your ${spot} and ${words.who} comes to you. ${copy.about}`,
     ],
     shortDescription: (place) => `Book ${copy.repair} in ${place}. ${words.short}`,
     descriptions: (place) => {
       const lead = `Need ${copy.repair} in ${place}?`;
       return [
-        `${lead} ${capital(words.who.replace(/^a /, ''))} at your home. Same-day slots, ${price.short}, ${promise.short}. Call ${PHONE}.`,
-        `${lead} Same-day slots, ${price.short}, ${promise.short}. Call ${PHONE}.`,
+        `${lead} ${capital(words.who.replace(/^a /, ''))} at your ${spot}. ${capital(`${words.slots}${price.short}`)}, ${promise.short}. Call ${PHONE}.`,
+        `${lead} ${capital(`${words.slots}${price.short}`)}, ${promise.short}. Call ${PHONE}.`,
         `${lead} ${capital(price.short)}, ${promise.short}. Call ${PHONE}.`,
         `${lead} ${capital(price.short)}. Call ${PHONE}.`,
       ];
     },
-    features: [words.team, { title: 'Same Day', subtitle: 'Service' }, { title: price.title, subtitle: price.subtitle }, { title: promise.title, subtitle: promise.subtitle }],
-    reach: {
-      tower: `${usually} Please share your society, tower and flat number, and approve the visitor entry in time.`,
-      house: `${usually} Please share your house number, floor and a landmark.`,
-      city: (city) => `Same-day slots are offered when an expert is free near you in ${city}, so book early in the day. Share your full address and a landmark to save time.`,
-    },
+    features: [words.team, words.fast, { title: price.title, subtitle: price.subtitle }, { title: promise.title, subtitle: promise.subtitle }],
+    reach: words.reach,
     problem: (problem, detail) => `<strong>${problem}:</strong> ${detail}.`,
     standard: {
       problemsHeading: words.problemsHeading(copy.item),
@@ -186,13 +269,13 @@ function homeWording(copy: HomeServiceCopy, short: string): Wording {
     local: {
       visitHeadings: [`Before we visit you in ${short}`, `Planning a visit in ${short}`, `Good to know when booking from ${short}`],
       problemHeadings: words.problemHeadings(copy.item),
-      workHeadings: ['What we do on the visit', 'What the service includes', 'Work done at your home'],
+      workHeadings: ['What we do on the visit', 'What the service includes', words.workHeading],
       charges: [
         `${price.text} The final price depends on ${price.depends}, and it is confirmed before we start.`,
         isVisit
           ? `You first pay ${price.title} for the visit. The rest depends on ${price.depends}, and you hear that figure before any work begins.`
           : `${price.text} The expert sees the work first, because the bill depends on ${price.depends}.`,
-        `No two homes cost the same, as the price depends on ${price.depends}. ${price.text}`,
+        `No two ${copy.places ?? 'homes'} cost the same, as the price depends on ${price.depends}. ${price.text}`,
         `${price.text} The expert ${words.check}, and work starts only if you say yes. The bill depends on ${price.depends}.`,
       ],
       bookings: [
@@ -201,11 +284,7 @@ function homeWording(copy: HomeServiceCopy, short: string): Wording {
         `Share your address and a time that suits you on ${PHONE} or through the booking form. Payment is taken at the end, by UPI, card, wallet or cash.`,
       ],
       promises: promise.questions.map((question): Question => [question, promise.answer]),
-      sameDay: [
-        `Often, yes. It depends on who is free near ${short}, so an early call gives you the best chance.`,
-        `Same-day slots are offered when an expert is free nearby. If none is left, we give you the next available time.`,
-        `We try to. ${words.urgent}`,
-      ],
+      sameDay: words.sameDay(short, words.urgent),
     },
   };
 }

@@ -6,8 +6,9 @@
 // It also removes the hand-written llms.txt that listed only Ghaziabad and
 // Noida, so citycalls.in/llms.txt becomes the automatic one (llmsTxt.ts). Any
 // other uploaded llms.txt is left alone. And it corrects the location pages'
-// titles, descriptions and keywords (correctSeo.ts); their addresses and page
-// text stay the same.
+// titles, descriptions and keywords (correctSeo.ts), and the dead links and
+// slips in their text and schema (correctBody.ts); their addresses stay the same.
+// Texts that promise a 30-day warranty get the real 90 days (correctWarranty.ts).
 //
 //   npm run seo:refresh:live                 (in the server's terminal)
 // Options (after "--"):
@@ -18,11 +19,19 @@ import { createHash, randomBytes } from 'node:crypto';
 import { env } from '../config/env';
 import { resolveActor } from '../lib/actor';
 import { connectDb, disconnectDb } from '../lib/db';
+import type { Model } from 'mongoose';
+import { BlogModel } from '../modules/websites/city-calls/blogs/blogs.model';
+import { CityCallsFooterModel, FOOTER_KEY } from '../modules/websites/city-calls/footer/footer.model';
+import { FaqModel } from '../modules/websites/city-calls/home-page/faq/faq.model';
+import { KeyFeatureModel } from '../modules/websites/city-calls/home-page/key-features/keyFeatures.model';
 import { LocationPageModel } from '../modules/websites/city-calls/location-pages/locationPage.model';
 import { LLMS_FILE } from '../modules/websites/city-calls/seo-files/llmsTxt';
+import { ServicePageModel } from '../modules/websites/city-calls/pages/servicePage.model';
 import { SeoFileModel } from '../modules/websites/city-calls/seo-files/seoFile.model';
 import { getSitemapEntries, WEBSITE_URL } from '../modules/websites/city-calls/sitemap/sitemap.service';
+import { BODY_FIELDS, bodyCorrections, movedPath } from './locationSeo/correctBody';
 import { SEO_FIELDS, seoCorrections } from './locationSeo/correctSeo';
+import { warrantyCorrections } from './locationSeo/correctWarranty';
 import { seedOptions } from './locationSeo/seedPage';
 
 const TAG = '[seo:refresh]';
@@ -45,17 +54,53 @@ async function removeOldLlmsTxt() {
   console.log(`${TAG} ${LLMS_FILE}: old file ${dryRun ? 'would be' : ''} removed, the automatic one takes over within a few minutes`.replace('  ', ' '));
 }
 
-async function correctLocationPages() {
-  const pages = await LocationPageModel.find().select(['slug', 'pageType', 'serviceName', ...SEO_FIELDS]).lean();
+// The footer is on every page: its links go straight to the page, not through a redirect.
+async function correctFooterLinks(published: ReadonlySet<string>) {
+  const footer = await CityCallsFooterModel.findOne({ key: FOOTER_KEY }).select('content.services').lean();
+  const links = (footer?.content.services ?? []) as { label: string; href: string }[];
+  for (const [i, { label, href }] of links.entries()) {
+    const to = movedPath(href, published);
+    if (to === href) continue;
+    if (!dryRun) await CityCallsFooterModel.updateOne({ key: FOOTER_KEY, [`content.services.${i}.href`]: href }, { $set: { [`content.services.${i}.href`]: to } });
+    console.log(`${TAG} footer link "${label}" ${dryRun ? 'would be ' : ''}corrected: ${href} → ${to}`);
+  }
+}
+
+async function correctWarranties() {
+  const texts = [
+    ['home page feature', KeyFeatureModel],
+    ['home page question', FaqModel],
+    ['service page', ServicePageModel],
+    ['location page', LocationPageModel],
+    ['blog', BlogModel],
+  ] as unknown as [string, Model<Record<string, unknown>>][];
+  for (const [kind, records] of texts) {
+    for (const record of await records.find().lean<Record<string, unknown>[]>()) {
+      const changes = warrantyCorrections(record);
+      if (Object.keys(changes).length === 0) continue;
+      if (!dryRun) await records.updateOne({ _id: record._id }, { $set: changes });
+      console.log(`${TAG} ${kind} "${record.slug ?? record.title ?? record.question}": warranty ${dryRun ? 'would be ' : ''}corrected to 90 days`);
+    }
+  }
+}
+
+// Shown by --dry-run in place of a whole page text or schema.
+const BODY_NOTES: Record<string, string> = {
+  content: 'links and slips in the page text',
+  schemaMarkup: "addresses, or a schema or rating that isn't this page's",
+};
+
+async function correctLocationPages(published: ReadonlySet<string>) {
+  const pages = await LocationPageModel.find().select(['slug', 'pageType', 'serviceName', ...SEO_FIELDS, ...BODY_FIELDS]).lean();
   let corrected = 0;
   for (const page of pages) {
-    const changes = seoCorrections(page);
+    const changes = { ...seoCorrections(page), ...bodyCorrections(page, published) };
     if (Object.keys(changes).length === 0) continue;
     corrected += 1;
     // "Updated by" is left as it is: the seeds rewrite pages last saved by "System".
     if (!dryRun) await LocationPageModel.updateOne({ _id: page._id }, { $set: changes });
     console.log(`${TAG} /${page.slug} ${dryRun ? 'would be ' : ''}corrected: ${Object.keys(changes).join(', ')}`);
-    if (dryRun) for (const [field, value] of Object.entries(changes)) console.log(`      ${field}: ${value}`);
+    if (dryRun) for (const [field, value] of Object.entries(changes)) console.log(`      ${field}: ${BODY_NOTES[field] ?? value}`);
   }
   console.log(`${TAG} location pages: ${corrected} of ${pages.length} ${dryRun ? 'would be ' : ''}corrected`);
 }
@@ -99,7 +144,10 @@ async function main() {
   if (!Number.isInteger(days) || days < 0) throw new Error('--days must be a whole number, e.g. --days=7');
   await connectDb();
   await removeOldLlmsTxt();
-  await correctLocationPages();
+  const published = new Set((await getSitemapEntries()).map((entry) => entry.path));
+  await correctFooterLinks(published);
+  await correctLocationPages(published);
+  await correctWarranties();
 
   const since = days ? Date.now() - days * 24 * 60 * 60 * 1000 : 0;
   const entries = (await getSitemapEntries()).filter((entry) => entry.lastModified.getTime() >= since);

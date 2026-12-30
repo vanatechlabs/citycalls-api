@@ -1,3 +1,4 @@
+import { PROPERTY_SERVICE_COPY } from './propertyServices';
 import type { ServiceCopy } from './services';
 
 // What the seeded location / sub location pages say about each Home Cleaning
@@ -6,7 +7,12 @@ import type { ServiceCopy } from './services';
 // components/services/Cleaning, components/services/PestControl) — change them
 // there first.
 export interface HomeServiceCopy extends ServiceCopy {
-  kind: 'cleaning' | 'pest';
+  // business: offices, shops and restaurants. villa: a home with a bigger crew.
+  kind: 'cleaning' | 'pest' | 'business' | 'villa';
+  // business and villa: what is cleaned there, "offices and shops", and one of
+  // them, "your workplace".
+  places?: string;
+  spot?: string;
   price: {
     // As on the page's badge: "₹1,999" / "Onwards".
     title: string;
@@ -25,9 +31,10 @@ export interface HomeServiceCopy extends ServiceCopy {
 
 const VISIT = { title: '₹299', subtitle: 'Visit Charge', short: '₹299 visit charge' };
 
-// First match wins, so "Sofa Dry Cleaning" comes before "Sofa Shampooing" and
-// the general services come last.
+// First match wins, so "Hotel Kitchen Cleaning" is a restaurant's, "Sofa Dry
+// Cleaning" comes before "Sofa Shampooing" and the general services come last.
 export const HOME_SERVICE_COPY: HomeServiceCopy[] = [
+  ...PROPERTY_SERVICE_COPY,
   {
     kind: 'cleaning',
     match: /kitchen/i,

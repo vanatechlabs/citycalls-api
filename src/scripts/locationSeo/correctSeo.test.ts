@@ -21,6 +21,12 @@ describe('seoCorrections', () => {
     });
   });
 
+  it("drops the site's name from a title too long for Google", () => {
+    const written = { metaDescription: 'Book now.', metaKeywords: 'tv repair' };
+    expect(seoCorrections(page({ ...written, metaTitle: 'TV Repair in Noida | LED & Smart TV Repair at Home | CityCalls' }))).toEqual({ metaTitle: 'TV Repair in Noida | LED & Smart TV Repair at Home' });
+    expect(seoCorrections(page({ ...written, metaTitle: 'TV Repair in Noida | At Home | CityCalls' }))).toEqual({});
+  });
+
   it('puts commas in keywords pasted from a spreadsheet', () => {
     expect(seoCorrections(page({ metaDescription: 'Book now.', metaKeywords: 'Sofa Cleaning Noida\tSofa Wash\nSofa Shampoo' }))).toEqual({ metaKeywords: 'Sofa Cleaning Noida, Sofa Wash, Sofa Shampoo' });
   });

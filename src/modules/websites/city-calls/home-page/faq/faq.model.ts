@@ -96,8 +96,8 @@ export const FAQ_DEFAULTS: FaqContent[] = [
   },
   {
     question: 'Is there a service warranty?',
-    answer: "Yes. All repairs come with a 30-day service warranty on labour. Spare parts carry the manufacturer's warranty.",
-    image: '/assets/Services/s2.png', altText: 'Appliance repaired with a 30-day service warranty', sortOrder: 3, status: 'ACTIVE',
+    answer: "Yes. All repairs come with a 90-day service warranty on labour. Spare parts carry the manufacturer's warranty.",
+    image: '/assets/Services/s2.png', altText: 'Appliance repaired with a 90-day service warranty', sortOrder: 3, status: 'ACTIVE',
   },
   {
     question: 'Are the technicians background-verified?',

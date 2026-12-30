@@ -48,8 +48,19 @@ describe('Home Cleaning and Pest Control pages', () => {
     expect(bad.map(({ id, page }) => `${id}: ${text(page).match(words)?.[0]}`)).toEqual([]);
   });
 
+  it('speak to an office or a restaurant as a business, not as a home', () => {
+    const words = /your home|at home|for homes|homes across|flat number|same-day/i;
+    const bad = pages.filter(({ copy, page }) => isHomeService(copy) && copy.kind === 'business' && words.test(JSON.stringify(page)));
+    expect(bad.map((p) => p.id)).toEqual([]);
+  });
+
   it.each([
     ['Home Cleaning', 'Home Deep Cleaning'],
+    ['Commercial Cleaning', 'Commercial & Office Cleaning'],
+    ['Restaurant Cleaning', 'Restaurant & Cafe Cleaning'],
+    ['Hotel Kitchen Cleaning', 'Restaurant & Cafe Cleaning'],
+    ['Villa Cleaning', 'Villa & Bungalow Cleaning'],
+    ['Farmhouse Cleaning', 'Villa & Bungalow Cleaning'],
     ['Kitchen Cleaning', 'Kitchen Deep Cleaning'],
     ['Bathroom Cleaning', 'Bathroom Deep Cleaning'],
     ['Sofa Shampooing', 'Sofa Cleaning & Shampooing'],

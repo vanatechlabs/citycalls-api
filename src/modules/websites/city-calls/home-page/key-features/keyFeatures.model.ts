@@ -98,5 +98,5 @@ export const KEY_FEATURE_DEFAULTS: KeyFeatureContent[] = [
   { title: 'On-time guarantee', description: 'We arrive within your slot or refund.', icon: 'Timer', sortOrder: 3, status: 'ACTIVE' },
   { title: 'Doorstep service', description: 'Zero commute. Zero waiting rooms.', icon: 'Home', sortOrder: 4, status: 'ACTIVE' },
   { title: 'Genuine spare parts', description: 'Only OEM-grade parts, ever.', icon: 'Wrench', sortOrder: 5, status: 'ACTIVE' },
-  { title: '30-day warranty', description: 'Every job covered post-service.', icon: 'ShieldCheck', sortOrder: 6, status: 'ACTIVE' },
+  { title: '90-day warranty', description: 'Every job covered post-service.', icon: 'ShieldCheck', sortOrder: 6, status: 'ACTIVE' },
 ];

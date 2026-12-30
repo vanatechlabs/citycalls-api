@@ -38,6 +38,8 @@ const tidy = (text: string) =>
     .replace(/^ofa /, 'Sofa ')
     .replace(/^ook /, 'Book ');
 
+const MAX_TITLE = 60;
+
 const AUTOMATIC_DESCRIPTION = /^Book .+ with CityCalls\. Verified experts, same-day doorstep service, transparent pricing and a \d+-day warranty\.$/;
 const AUTOMATIC_KEYWORDS = /^([^,]+) in [^,]+, \1 near me, best \1 [^,]+, citycalls [^,]+$/i;
 
@@ -50,6 +52,8 @@ export function seoCorrections(page: Page): Partial<Record<SeoField, string>> {
   // Keywords pasted from a spreadsheet have tabs and new lines for commas.
   if (page.metaKeywords) next.metaKeywords = correctCityTypos(page.metaKeywords).trim().replace(/\s*[\t\n]\s*/g, ', ');
   if (next.metaTitle) next.metaTitle = tidy(next.metaTitle);
+  // Google cuts a title after about 60 characters; it shows the site's name above it anyway.
+  if (next.metaTitle && next.metaTitle.length > MAX_TITLE) next.metaTitle = next.metaTitle.replace(/ [|–-] CityCalls$/, '');
   if (next.metaDescription) next.metaDescription = tidy(next.metaDescription);
   // A search title pasted as the page's heading: "Kitchen Cleaning in Delhi | Deep Degreasing – CityCalls".
   if (next.title && / \| .*CityCalls$/.test(next.title)) next.title = next.title.split(' | ')[0];

@@ -4,7 +4,7 @@ import { sendSuccess } from '../../../../lib/apiResponse';
 import { authMiddleware } from '../../../../middleware/auth.middleware';
 import { requirePermission, ScopedRequest } from '../../../../middleware/permission.middleware';
 import { validate } from '../../../../middleware/validate.middleware';
-import { getPublicSiteSettings, getSiteSettings, siteSettingsSchema, updateSiteSettings } from './siteSettings';
+import { getPublicSiteSettings, getSiteSettings, siteSettingsUpdateSchema, updateSiteSettings } from './siteSettings';
 
 // Admin Section → Settings → Website look. Same access as the other system
 // settings: config.view to see, config.manageSettings to change.
@@ -29,7 +29,7 @@ router.put(
   adminPath,
   authMiddleware,
   requirePermission('config', 'manageSettings'),
-  validate(siteSettingsSchema),
+  validate(siteSettingsUpdateSchema),
   handle(async (req, res) => {
     const actor = await resolveActor(req.user?.sub);
     sendSuccess(res, await updateSiteSettings(req.body, actor), 'Site settings saved');

@@ -58,11 +58,11 @@ interface PlaceText {
   alias?: string;
 }
 
-function standardContent(copy: ServiceCopy, place: PlaceText, { problem, standard }: Wording) {
+function standardContent(copy: ServiceCopy, place: PlaceText, { problem, standard, places, soon }: Wording) {
   const { short } = place;
   const faqs: [string, string][] = [
     standard.cost,
-    [`Can I get same-day ${copy.repair} in ${short}?`, place.reachAnswer],
+    [soon, place.reachAnswer],
     ...localFaqs(copy, short),
     ...copy.faqs,
     standard.promise,
@@ -76,7 +76,7 @@ function standardContent(copy: ServiceCopy, place: PlaceText, { problem, standar
     ul(pickProblems(copy, place.seed).map((item) => problem(...item))),
     '<h2>What our service covers</h2>',
     ul(copy.work),
-    ...(place.tip ? [`<h2>A tip for homes in ${short}</h2>`, `<p>${place.tip}</p>`] : []),
+    ...(place.tip ? [`<h2>A tip for ${places} in ${short}</h2>`, `<p>${place.tip}</p>`] : []),
     `<h2>${escapeHtml(copy.repairTitle)} charges in ${short}</h2>`,
     `<p>${standard.charges}</p>`,
     '<h2>How to book</h2>',
@@ -92,18 +92,18 @@ const variant = <T>(options: T[], seed: number) => options[seed % options.length
 // Mostly about the area, with the shared parts (price, booking, warranty) kept
 // short and worded differently from one area to the next: Google tends to skip
 // pages that are copies of each other with only the place name changed.
-function localContent(copy: ServiceCopy, place: PlaceText, visit: string, { problem, local }: Wording) {
+function localContent(copy: ServiceCopy, place: PlaceText, visit: string, { problem, local, places, soon }: Wording) {
   const { short, seed } = place;
   // Two of the service's questions, a different pair from one area to the next.
   const questions = [...localFaqs(copy, short), ...copy.faqs];
   const step = 1 + (Math.floor(seed / questions.length) % (questions.length - 1));
   const serviceFaqs = [questions[seed % questions.length], questions[(seed + step) % questions.length]];
   const work = copy.work.map((_, i) => copy.work[(seed + i) % copy.work.length]).slice(0, 4);
-  const faqs = [[`Can I get same-day ${copy.repair} in ${short}?`, variant(local.sameDay, seed + 1)], ...serviceFaqs, variant(local.promises, seed)];
+  const faqs = [[soon, variant(local.sameDay, seed + 1)], ...serviceFaqs, variant(local.promises, seed)];
 
   return [
     `<p>${place.intro}</p>`,
-    `<h2>${escapeHtml(copy.repairTitle)} for homes in ${short}</h2>`,
+    `<h2>${escapeHtml(copy.repairTitle)} for ${places} in ${short}</h2>`,
     `<p>${place.coverage}</p>`,
     `<h2>${variant(local.visitHeadings, seed)}</h2>`,
     `<p>${visit}</p>`,
@@ -181,7 +181,7 @@ export function buildAreaPage(copy: ServiceCopy, area: Area, areaIndex: number, 
     intro: visit ? variant(words.intros(area.name), areaIndex) : words.lead(area.name),
     coverage: [
       isHomeService(copy) ? homeText(area.about) : area.about,
-      ...(visit && !area.covers ? [] : [area.covers ? `We visit homes across ${join(area.covers)}.` : `We visit homes across ${area.name}.`]),
+      ...(visit && !area.covers ? [] : [`We visit ${words.places} across ${area.covers ? join(area.covers) : area.name}.`]),
       near.length ? `We also cover nearby ${join(near)}, and ${visit ? 'more areas' : 'the rest of the city'} through our ${cityLink} page.` : `For more areas, see our ${cityLink} page.`,
     ].join(' '),
     tip: copy.tips[area.homes],
@@ -203,14 +203,15 @@ export interface City {
 // A city's page. Its areas get their own links from their sub location pages.
 export function buildCityPage(copy: ServiceCopy, city: City, cityIndex: number, servicePath: string): BuiltPage {
   const words = wordingFor(copy, city.name);
-  const about = isHomeService(copy) ? homeText(city.homeIntro ?? city.intro) : city.intro;
+  // A city's own text is about homes: not for offices, restaurants and villas.
+  const about = !isHomeService(copy) ? `${city.intro} ` : copy.places ? '' : `${homeText(city.homeIntro ?? city.intro)} `;
   return buildFields(copy, {
     short: city.name,
     full: city.name,
     seed: cityIndex * 2,
     alias: city.alsoCalled,
     intro: words.lead(city.name).replace(copy.repair, link(servicePath, copy.repair)),
-    coverage: city.areas.length ? `${about} We visit homes in ${join(city.areas)}, along with nearby localities.` : `We visit homes across ${city.name} and its nearby localities.`,
+    coverage: city.areas.length ? `${about}We visit ${words.places} in ${join(city.areas)}, along with nearby localities.` : `We visit ${words.places} across ${city.name} and its nearby localities.`,
     tip: `${copy.tips.tower} ${copy.tips.house}`,
     reachAnswer: words.reach.city(city.name),
   });

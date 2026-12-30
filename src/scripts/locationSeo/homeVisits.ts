@@ -7,6 +7,10 @@ import type { HomeType } from './services';
 // appliance, its line here, else one of the general ones below.
 const APPLIANCE = /applian|repair|fault|fridge|\bACs?\b|washing|geyser|\bunits?\b|\bmodel\b|sticker|brand|voltage|borewell|earthing|wiring|plug point|\bpower\b|water (has|shut|or)|heavy part|part out|part may|carried|tools|multi-split|copper|filters|gas work|something heavy|over ten years|cabinet around|two or three/i;
 
+// Not advice for an office or a restaurant, or for a villa.
+const HOME_ONLY = /home|hous(e|ing)|flat|tower|societ|famil|floor|room|rent|landlord|tenant|\bPGs?\b|guest|stud|child|pets|balcon|terrace|kitchen|resident|reception|neighbour|moved? in|moving|allotted|handover|gate|guard|visitor|entry|lift|stairs|colony|driveway|elder|parents|bungalow|pest|insect|festival|kids|baby|maintenance/i;
+const FLAT_ONLY = /flat|tower|societ|lift|apartment|rent|landlord|tenant|\bPGs?\b|studio|walk-up|stairs|neighbour|allotted|pest|insect|maintenance|which floor|your floor|floor you|floor number|the floor|and floor/i;
+
 const AREA_VISITS: Record<string, Record<string, string>> = {
   Ghaziabad: {
     'Wave City': 'Wave City is spread out and some sectors are still being built up, so please send a map pin with the sector, block and plot number.',
@@ -135,14 +139,66 @@ const GENERAL: Record<HomeServiceCopy['kind'], Record<HomeType, string[]>> = {
       'Take a photo when you see a pest. It helps the expert identify it and bring the right product.',
     ],
   },
+  business: {
+    tower: [
+      'Share the building name, floor and unit number, and ask the building manager how the crew should enter.',
+      'Service lifts are often locked after office hours. Arrange one, as the floor scrubber cannot use the stairs.',
+      'Name one person who can open the premises, show the crew around and approve the price.',
+      'Tell us the hours when the site is empty. The crew size is planned to finish within them.',
+      'Send photos of the floors, washrooms and the worst corners. They help us give a closer price before the visit.',
+      'Keep a water point and power sockets available, and ask if the building switches off the supply at night.',
+      'If your building has its own housekeeping team, tell us what they already do so nothing is charged twice.',
+      'Lock away cash, documents and small devices before the crew starts.',
+      'Note any wooden, vinyl or natural stone floor when you book, because each one needs its own product.',
+      'If you want a weekly or monthly plan, say so before the first clean, so the site is measured once.',
+      'Ask about the parking rules for a loading vehicle, as the machines come with the crew.',
+    ],
+    house: [
+      'Share the shop or plot number, the nearest landmark and a spot where a vehicle with machines can stop.',
+      'Markets are quiet early in the morning. A slot before the shutters open is the easiest one for everybody.',
+      'Name one person who can open the premises, show the crew around and approve the price.',
+      'Tell us your weekly off. A closed day gives the crew enough time for floors to dry.',
+      'Send photos of the floors, washrooms and the worst corners. They help us give a closer price before the visit.',
+      'Check that the water tank is full, because machine scrubbing uses more than a daily mop does.',
+      'Move stock and display items away from the walls, or tell us to keep time for it.',
+      'Lock away cash, documents and small devices before the crew starts.',
+      'Mention if you work from the ground floor, a basement or several levels, as each one is measured separately.',
+      'If you want a weekly or monthly plan, say so before the first clean, so the site is measured once.',
+      'If a shutter or signboard needs cleaning as well, add it to the booking so a ladder is brought.',
+    ],
+  },
+  villa: {
+    tower: [
+      'Register the crew at the main gate in advance, with the number of people and the vehicle.',
+      'Tell us how many levels your home has, and whether there is a private terrace or garden.',
+      'Send photos of the staircase, the largest room and any high glass. They show how many people are needed.',
+      'Put away jewellery, papers and fragile decor the evening before, so the crew can start at once.',
+      'Point out marble, wooden and polished stone floors, because each one gets a different product.',
+      'Check the hours when machines may be used, as a full clean can go on until evening.',
+      'If a caretaker will open the house, share their number and yours for approving the price.',
+    ],
+    house: [
+      'Share the plot number, a landmark and a spot where a vehicle with machines and ladders can stop.',
+      'Make sure the overhead tank is full in the morning. Terraces and several bathrooms use a lot of water.',
+      'Send photos of the staircase, the largest room and any high glass. They show how many people are needed.',
+      'Put away jewellery, papers and fragile decor the evening before, so the crew can start at once.',
+      'Point out marble, wooden and polished stone floors, because each one gets a different product.',
+      'If the house has been closed for some time, get the water and power checked a day before the visit.',
+      'Keep dogs in a separate room or outside, as doors stay open while the crew moves between floors.',
+      'If a caretaker will open the house, share their number and yours for approving the price.',
+      'Tell us which rooms are locked or in daily use, so the crew can plan the order of work.',
+      'Mention the lawn, driveway and servant quarters if you want them included.',
+    ],
+  },
 };
 
 const expert = (text: string) => text.replace(/\b([Aa]) technician/g, '$1n expert').replace(/technician/g, 'expert').replace(/Technician/g, 'Expert');
 
 export function homeVisit(kind: HomeServiceCopy['kind'], city: string, area: Area, seed: number): string {
+  const unfit = { cleaning: null, pest: null, business: HOME_ONLY, villa: FLAT_ONLY }[kind];
   const own = AREA_VISITS[city]?.[area.name];
-  if (own) return own;
-  if (area.visit && !APPLIANCE.test(area.visit)) return expert(area.visit);
+  if (own && !unfit?.test(own)) return own;
+  if (area.visit && !APPLIANCE.test(area.visit) && !unfit?.test(area.visit)) return expert(area.visit);
   const general = GENERAL[kind][area.homes];
   return general[seed % general.length];
 }
