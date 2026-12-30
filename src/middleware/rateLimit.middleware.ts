@@ -1,4 +1,5 @@
-import rateLimit from 'express-rate-limit';
+import type { Request } from 'express';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { env } from '../config/env';
 
 // Limits per docs/17-security-and-audit.md §4.
@@ -33,9 +34,16 @@ export const otpRateLimit = rateLimit({
   },
 });
 
+// Reading citycalls.in's published content. The website's own server asks for
+// all visitors and search engines from one address, up to 3 requests a page:
+// at 300 a minute, a search engine reading the area pages got errors.
+const isWebsiteRead = (req: Request) => req.method === 'GET' && req.path.startsWith('/public/websites/city-calls/');
+
 export const generalApiRateLimit = rateLimit({
   windowMs: 60 * 1000,
-  limit: 300,
+  limit: (req) => (isWebsiteRead(req) ? 3000 : 300),
+  // Counted apart, so website reads don't use up the limit of anything else.
+  keyGenerator: (req) => `${isWebsiteRead(req) ? 'website' : 'api'}:${ipKeyGenerator(req.ip ?? '')}`,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
