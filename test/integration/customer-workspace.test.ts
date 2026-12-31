@@ -290,6 +290,35 @@ describe('Customer workspace', () => {
       expect(JSON.stringify(maybe.body.data)).toContain('9811100077');
       expect(await CityCallsCustomerModel.countDocuments({ name: 'Asha Verma' })).toBe(2);
     });
+
+    it('lists each customer with their newest request and what may be done to it, only inside the own branch', async () => {
+      const technician = await makeEmployee(world, 'Ravi');
+      const call = await makeCall();
+      const theirs = await makeCall({ phone: '9811100055', callOwner: { type: 'BRANCH', refId: world.otherBranch._id, name: 'Pune' } });
+      const latest = async (by: Person = world.admin) => {
+        const res = await get('/customer-profiles', by);
+        expect(res.status).toBe(200);
+        return Object.fromEntries((res.body.data as { phone: string; request: Row | null }[]).map((c) => [c.phone, c.request]));
+      };
+      const before = await latest();
+      expect(before[call.phone!]).toMatchObject({ key: `registration:${call.id}`, actions: expect.arrayContaining(['ASSIGN']) });
+      expect(before[theirs.phone!]).toMatchObject({ key: `registration:${theirs.id}` });
+      expect((await latest(world.manager))[theirs.phone!] ?? null).toBeNull();
+
+      const jobId = (await convert(call.id)).body.data._id as string;
+      await ServiceRequestModel.updateOne({ _id: jobId }, { status: 'ASSIGNED_TO_EMPLOYEE', assigneeType: 'EMPLOYEE', assigneeId: technician.employeeId });
+      await eventually(async () => {
+        const row = (await latest())[call.phone!];
+        expect(row).toMatchObject({ key: `job:${jobId}`, assignee: expect.objectContaining({ name: 'Ravi' }) });
+        expect(row!.actions).toEqual(expect.arrayContaining(['REASSIGN', 'TRACK']));
+      });
+    });
+
+    it('answers an id that cannot be one as not found, not as a server fault', async () => {
+      const res = await get('/service-requests/not-an-id');
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.status).toBeLessThan(500);
+    });
   });
 
   describe('timeline and notes', () => {
