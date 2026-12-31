@@ -42,6 +42,8 @@ export const APP_TEXTS: Record<TextApp, AppTextEntry[]> = {
       ['categories.subtitle', 'Line under the heading', 'Professional help for your home', 50],
       ['categories.searchHint', 'Words in the search box', 'Search categories or services', 50],
       ['categories.brandsTitle', 'Heading above the brands', 'Our brands', 40],
+      ['categories.clapproLine', 'Line on the ClapPro card', 'House help services', 30],
+      ['categories.higlowLine', 'Line on the HiGlow card', 'Beauty & salon at home', 30],
       ['categories.emptyTitle', 'Nothing found: heading', 'Nothing here yet', 40],
       ['categories.emptyText', 'Nothing found: text', 'Try a category, appliance or service name.', 60],
     ]),
