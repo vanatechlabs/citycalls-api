@@ -131,7 +131,7 @@ export async function listHappyCalls(params: { page: number; limit: number; stat
 }
 
 export async function getHappyCall(id: string) {
-  const happyCall = await HappyCallModel.findById(id);
+  const happyCall = await HappyCallModel.findById(id).populate('serviceRequestId', 'number');
   if (!happyCall) throw new NotFoundError('Happy call not found');
   return happyCall;
 }
