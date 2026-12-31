@@ -8,6 +8,7 @@ import { validate } from '../../middleware/validate.middleware';
 import { CUSTOMER_ORIGINS } from './customerProfile.model';
 import * as service from './customerProfile.service';
 import { officeOnly } from './requestAccess';
+import { latestRequestRows } from './requestList.service';
 
 // Customer Section (All Customers + customer profile) and the admin top
 // bar's customer search. Profiles are kept up to date by the Service Call /
@@ -89,7 +90,8 @@ router.get(`${BASE}/export`, ...canView, validate(exportQuerySchema, 'query'), h
 router.get(BASE, ...canView, validate(listQuerySchema, 'query'), handle(async (req, res) => {
   const params = req.query as unknown as z.infer<typeof listQuerySchema>;
   const { items, pagination } = await service.listCustomers(params);
-  sendSuccess(res, items, 'Customers fetched successfully', pagination);
+  const requests = await latestRequestRows(items, { user: req.user!, scope: req.scope! });
+  sendSuccess(res, items.map((item, i) => ({ ...item, request: requests[i] })), 'Customers fetched successfully', pagination);
 }));
 
 // :key = CityCalls ID (CC-000123) or mobile number.

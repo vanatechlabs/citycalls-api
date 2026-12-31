@@ -532,6 +532,20 @@ export async function getRequestRow(key: string, viewer: Viewer): Promise<Reques
   return (await jobRows([jobId!], viewer))[0];
 }
 
+/** The newest request of each customer on a page, as far as this person may see it. */
+export async function latestRequestRows(customers: { latestJob?: { _id: unknown } | null; latestCall?: { _id: unknown } | null }[], viewer: Viewer): Promise<(RequestRow | null)[]> {
+  const [jobScope, callScope] = await Promise.all([jobScopeFilter(viewer), callScopeFilter(viewer)]);
+  const jobIds = customers.flatMap((c) => (c.latestJob ? [oid(String(c.latestJob._id))] : []));
+  const callIds = customers.flatMap((c) => (!c.latestJob && c.latestCall ? [oid(String(c.latestCall._id))] : []));
+  const [jobs, calls] = await Promise.all([
+    jobScope && jobIds.length ? ServiceRequestModel.find(all([{ _id: { $in: jobIds } }, jobScope])).select('_id').lean() : [],
+    // A call that became a job is worked on as that job.
+    callScope && callIds.length ? RegistrationModel.find(all([{ _id: { $in: callIds } }, NO_JOB, callScope])).select('_id').lean() : [],
+  ]);
+  const rows = new Map([...await jobRows(jobs.map((j) => j._id as Types.ObjectId), viewer), ...await callRows(calls.map((c) => c._id as Types.ObjectId), viewer)].map((row) => [row.id, row]));
+  return customers.map((c) => rows.get(String((c.latestJob ?? c.latestCall)?._id)) ?? null);
+}
+
 /** Throws unless this person may see the call; used before anything is done to it. */
 export async function assertCallVisible(registrationId: string, viewer: Viewer): Promise<void> {
   const scope = await callScopeFilter(viewer);
