@@ -1,7 +1,8 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import request from 'supertest';
 import { createApp } from '../../src/app';
-import { connectTestDb, disconnectTestDb, clearTestDb } from '../setup/testDb';
+import { clearTestDb } from '../setup/testDb';
 import { signAccessToken, AccessTokenPayload } from '../../src/lib/jwt';
 import { UserModel } from '../../src/modules/users/users.model';
 import { VendorModel, VendorTechnicianModel } from '../../src/modules/vendors/vendors.model';
@@ -30,8 +31,10 @@ describe('Vendor App: signups, KYC, live panel, suggestions, teams, settings', (
   let admin: AccessTokenPayload;
   let n = 0;
 
-  beforeAll(connectTestDb);
-  afterAll(disconnectTestDb);
+  // Giving a job out is one transaction, which needs a replica set.
+  let mongo: MongoMemoryReplSet;
+  beforeAll(async () => { mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } }); await mongoose.connect(mongo.getUri()); });
+  afterAll(async () => { await mongoose.disconnect(); await mongo?.stop(); });
   beforeEach(async () => {
     await clearTestDb();
     (trigger as jest.Mock).mockClear();
@@ -55,11 +58,11 @@ describe('Vendor App: signups, KYC, live panel, suggestions, teams, settings', (
     const list = await request(app).get('/api/v1/vendor-app/signups').set('Authorization', auth(admin)).expect(200);
     expect(list.body.meta.pending).toBe(1);
     const id = list.body.data[0]._id as string;
-    expect(list.body.data[0].pan).toBe('ABCDE1234F');
+    expect(list.body.data[0].pan).toBe('ABCxxxxx4F'); // never in full on a list
 
     const approved = await request(app).patch(`/api/v1/vendor-app/signups/${id}/approve`).set('Authorization', auth(admin)).send({ commissionRate: 12 }).expect(200);
     const vendor = await VendorModel.findById(approved.body.data.vendorId).lean();
-    expect(vendor).toMatchObject({ companyName: 'Cool Breeze Services', commissionRate: 12, active: true });
+    expect(vendor).toMatchObject({ companyName: 'Cool Breeze Services', commissionRate: 12, active: true, pan: 'ABCDE1234F' });
     expect(vendor!.serviceAreas.pinCodes).toEqual(['201301', '201304']);
     const owner = await UserModel.findOne({ mobile: '9811122233' }).lean();
     expect(owner).toMatchObject({ role: 'VENDOR_OWNER', status: 'ACTIVE' });
@@ -104,11 +107,13 @@ describe('Vendor App: signups, KYC, live panel, suggestions, teams, settings', (
     expect(detail.body.data.documents).toHaveLength(1);
   });
 
+  // Checked by the office: work can be given to them.
+  const partnerProfile = { businessCategories: ['HOME_REPAIR'], skillKeys: [], certificates: [], preferredPincodes: ['201301'], localities: [], workingDays: [], confirmedAt: new Date() };
   async function setupBranchJob() {
     const branch = await BranchModel.create({ name: 'Noida', code: 'NOI', coverage: { pinCodes: ['201301'] } });
     const user = await UserModel.create({ name: 'Rahul Tech', mobile: '9000000010', passwordHash: 'x', role: 'TECHNICIAN', status: 'ACTIVE', lastLoginAt: new Date() });
-    const employee = await EmployeeModel.create({ userId: user._id, branchId: branch._id, skills: ['AC repair'], dailyCapacity: 4 });
-    const vendor = await VendorModel.create({ companyName: 'Cool Fix', commissionModel: 'FIXED', serviceAreas: { pinCodes: ['201301'] } });
+    const employee = await EmployeeModel.create({ userId: user._id, branchId: branch._id, skills: ['AC repair'], dailyCapacity: 4, partnerProfile });
+    const vendor = await VendorModel.create({ companyName: 'Cool Fix', commissionModel: 'FIXED', serviceAreas: { pinCodes: ['201301'] }, partnerProfile });
     const techUser = await UserModel.create({ name: 'Vendor Tech', mobile: '9000000011', passwordHash: 'x', role: 'VENDOR_TECHNICIAN', status: 'ACTIVE', vendorId: vendor._id });
     await VendorTechnicianModel.create({ userId: techUser._id, vendorId: vendor._id });
     const sr = await ServiceRequestModel.create({

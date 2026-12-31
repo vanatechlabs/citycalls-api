@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { randomUUID } from 'crypto';
-import { AppError } from '../lib/errors';
+import { Error as MongooseError } from 'mongoose';
+import { AppError, NotFoundError, ValidationError } from '../lib/errors';
 
 // Per docs/18-error-handling-standards.md §4: unhandled exceptions never leak
 // internal detail to the client; every response carries a requestId for log correlation (§8).
@@ -20,9 +21,17 @@ export function notFoundHandler(req: Request, res: Response): void {
   });
 }
 
- 
-export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
+/** An id in the request that can't be one ("/jobs/abc"): the caller's mistake, not a server fault. */
+function badIdFromCaller(err: unknown, req: Request): AppError | null {
+  if (!(err instanceof MongooseError.CastError) || err.kind !== 'ObjectId' || typeof err.value !== 'string' || !err.value) return null;
+  if (decodeURIComponent(req.path).split('/').includes(err.value)) return new NotFoundError();
+  const sent = JSON.stringify([req.query, req.body]);
+  return sent.includes(JSON.stringify(err.value)) ? new ValidationError([{ field: err.path, code: 'INVALID_ID', message: 'This id is not valid' }]) : null;
+}
+
+export function errorHandler(error: unknown, req: Request, res: Response, _next: NextFunction): void {
   const requestId = (req as Request & { requestId?: string }).requestId;
+  const err = badIdFromCaller(error, req) ?? error;
 
   if (err instanceof AppError) {
     res.status(err.statusCode).json({
@@ -34,7 +43,6 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     return;
   }
 
-   
   console.error(`[error] requestId=${requestId}`, err);
 
   res.status(500).json({

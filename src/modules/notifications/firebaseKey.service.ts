@@ -114,7 +114,7 @@ export async function saveFirebaseKey(raw: string, actor: AccessTokenPayload) {
     const reason = error instanceof Error ? error.message.slice(0, 160) : 'unknown error';
     throw invalid(`Google did not accept this key (${reason}). It may have been deleted in Firebase. Generate a new private key and upload that one.`);
   }
-  await FirebaseKeyModel.findOneAndUpdate(
+  const saved = await FirebaseKeyModel.findOneAndUpdate(
     { key: 'FIREBASE' },
     {
       $set: {
@@ -127,10 +127,10 @@ export async function saveFirebaseKey(raw: string, actor: AccessTokenPayload) {
       },
       $unset: { removedAt: 1, removedBy: 1 },
     },
-    { upsert: true }
+    { upsert: true, new: true }
   );
   await logActivity({
-    entityType: 'FIREBASE_KEY', entityId: 'FIREBASE', user: actor, action: 'UPDATED', module: 'notifications',
+    entityType: 'FIREBASE_KEY', entityId: String(saved._id), user: actor, action: 'UPDATED', module: 'notifications',
     newValue: { projectId: sa.project_id, clientEmail: sa.client_email, privateKeyId: sa.private_key_id },
   });
   await loadFirebaseKey(true);
@@ -145,7 +145,7 @@ export async function removeFirebaseKey(actor: AccessTokenPayload) {
   ).lean();
   if (doc?.sealedJson) {
     await logActivity({
-      entityType: 'FIREBASE_KEY', entityId: 'FIREBASE', user: actor, action: 'DELETED', module: 'notifications',
+      entityType: 'FIREBASE_KEY', entityId: String(doc._id), user: actor, action: 'DELETED', module: 'notifications',
       oldValue: { projectId: doc.projectId, clientEmail: doc.clientEmail, privateKeyId: doc.privateKeyId },
     });
   }

@@ -10,6 +10,11 @@ import { ForbiddenError, UnauthorizedError, InvalidTransitionError, NotFoundErro
 import { ServiceRequestStatus } from './serviceRequests.model';
 import { isFieldRole, ownServiceRequestIds } from '../../lib/ownFieldScope';
 import { decideJobQuit, requestJobQuit } from '../../lib/jobAcceptance';
+import { AssignInput, assignJob, DispatchLocation, officeJob, reassignJob } from '../dispatch/dispatch.service';
+import { sourceOf } from './jobLifecycle';
+import { officeStatus, OfficeStatusInput } from './officeStatus.service';
+import type { ReopenInput } from './reopen.service';
+import { getTracking, LocationPoint, recordLocation } from './tracking.service';
 
 export async function listServiceRequestsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
@@ -146,11 +151,20 @@ export async function rescheduleHandler(req: ScopedRequest, res: Response, next:
   }
 }
 
+type AssignBody = Omit<AssignInput, 'method'> & DispatchLocation & { method?: string };
+
+/** The choice in a request. A person pressed the button, so it never counts as automatic. */
+function readChoice({ branchId, subBranchId, method, ...choice }: AssignBody): [AssignInput, DispatchLocation] {
+  return [{ ...choice, method: method === 'BYPASS' ? 'BYPASS' : 'MANUAL' }, { branchId, subBranchId }];
+}
+
 export async function assignHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
-    if (!req.user) throw new UnauthorizedError();
-    const sr = await srService.assignServiceRequest(paramAsString(req.params.id), req.body, req.user);
-    sendSuccess(res, sr, 'Service request assigned successfully');
+    if (!req.user || !req.scope) throw new UnauthorizedError();
+    const id = paramAsString(req.params.id);
+    await officeJob(id, req.scope, req.user);
+    const [choice, location] = readChoice(req.body);
+    sendSuccess(res, await assignJob(id, choice, req.user, location), 'Service request assigned successfully');
   } catch (err) {
     next(err);
   }
@@ -158,9 +172,11 @@ export async function assignHandler(req: ScopedRequest, res: Response, next: Nex
 
 export async function reassignHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
-    if (!req.user) throw new UnauthorizedError();
-    const sr = await srService.assignServiceRequest(paramAsString(req.params.id), req.body, req.user);
-    sendSuccess(res, sr, 'Service request reassigned successfully');
+    if (!req.user || !req.scope) throw new UnauthorizedError();
+    const id = paramAsString(req.params.id);
+    await officeJob(id, req.scope, req.user);
+    const [choice, location] = readChoice(req.body);
+    sendSuccess(res, await reassignJob(id, choice, req.user, location), 'Service request reassigned successfully');
   } catch (err) {
     next(err);
   }
@@ -170,12 +186,9 @@ export async function dispatchHandler(req: ScopedRequest, res: Response, next: N
   try {
     if (!req.user || !req.scope) throw new UnauthorizedError();
     const id = paramAsString(req.params.id);
-    const job = await srService.getServiceRequest(id);
-    await srService.assertOwnServiceRequestAccess(job, req.scope, req.user);
-    const { branchId, subBranchId, assigneeType, assigneeId } = req.body;
-    const sr = await srService.assignServiceRequest(id, {
-      assigneeType, assigneeId, method: 'MANUAL', reason: 'Assigned via Dispatch Board',
-    }, req.user, { branchId, subBranchId });
+    await officeJob(id, req.scope, req.user);
+    const [choice, location] = readChoice(req.body);
+    const sr = await srService.assignServiceRequest(id, { ...choice, reason: choice.reason || (choice.override ? undefined : 'Assigned via Dispatch Board') }, req.user, location);
     sendSuccess(res, sr, 'Service request dispatched');
   } catch (error) { next(error); }
 }
@@ -214,8 +227,9 @@ export async function cancelHandler(req: ScopedRequest, res: Response, next: Nex
     const id = paramAsString(req.params.id);
     const existing = await srService.getServiceRequest(id);
     await srService.assertOwnServiceRequestAccess(existing, req.scope, req.user);
-    const { reason, notifyCustomer } = req.body as { reason: string; notifyCustomer?: boolean };
-    const sr = await srService.cancelServiceRequest(id, reason, req.user, { notifyCustomer });
+    const { reason, notifyCustomer, cancelledBy } = req.body as { reason: string; notifyCustomer?: boolean; cancelledBy?: 'CUSTOMER' | 'PARTNER' | 'OFFICE' };
+    // Only the office may say on whose wish it was; for anyone else it is their own.
+    const sr = await srService.cancelServiceRequest(id, reason, req.user, { notifyCustomer, ...(sourceOf(req.user.role) === 'CRM' ? { cancelledBy } : {}) });
     sendSuccess(res, sr, 'Service request cancelled successfully');
   } catch (err) {
     next(err);
@@ -234,12 +248,12 @@ export async function reopenHandler(req: ScopedRequest, res: Response, next: Nex
     const id = paramAsString(req.params.id);
     const existing = await srService.getServiceRequest(id);
     await srService.assertOwnServiceRequestAccess(existing, req.scope, req.user);
-    const { reason } = req.body as { reason: string };
     if (CUSTOMER_ROLES.includes(req.user.role)) {
+      const { reason } = req.body as { reason: string };
       const result = await srService.requestReopen(id, reason, req.user);
       sendSuccess(res, result, 'Reopen request submitted for review', null, 201);
     } else {
-      const result = await srService.reopenServiceRequest(id, reason, req.user);
+      const result = await srService.reopenServiceRequest(id, req.body as ReopenInput, req.user);
       sendSuccess(res, result, 'Service request reopened successfully', null, 201);
     }
   } catch (err) {
@@ -294,7 +308,10 @@ export async function activityLogHandler(req: ScopedRequest, res: Response, next
 
 export async function assignmentCandidatesHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
-    const candidates = await rankAssignmentCandidates(paramAsString(req.params.id));
+    if (!req.user || !req.scope) throw new UnauthorizedError();
+    const id = paramAsString(req.params.id);
+    await officeJob(id, req.scope, req.user);
+    const candidates = await rankAssignmentCandidates(id);
     sendSuccess(res, candidates, 'Assignment candidates ranked successfully');
   } catch (err) {
     next(err);
@@ -329,9 +346,29 @@ export async function verifyCompletionOtpHandler(req: ScopedRequest, res: Respon
 export async function locationPingHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     if (!req.user || !req.scope) throw new UnauthorizedError();
-    const { lat, lng } = req.body as { lat: number; lng: number };
-    const result = await srService.recordLocationPing(paramAsString(req.params.id), { lat, lng }, req.scope, req.user);
+    const body = req.body as LocationPoint | { points: LocationPoint[] };
+    const result = await recordLocation(paramAsString(req.params.id), 'points' in body ? body.points : [body], req.scope, req.user);
     sendSuccess(res, result, 'Location ping recorded');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function trackingHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user || !req.scope) throw new UnauthorizedError();
+    sendSuccess(res, await getTracking(paramAsString(req.params.id), req.scope, req.user), 'Job tracking');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function officeStatusHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user || !req.scope) throw new UnauthorizedError();
+    const id = paramAsString(req.params.id);
+    await srService.assertOwnServiceRequestAccess(await srService.getServiceRequest(id), req.scope, req.user);
+    sendSuccess(res, await officeStatus(id, req.body as OfficeStatusInput, req.user), 'Service request status updated successfully');
   } catch (err) {
     next(err);
   }

@@ -1,6 +1,9 @@
 import { NotificationModel, NotificationTemplateModel, NotificationAudience } from './notificationTemplates.model';
-import { NotFoundError, ForbiddenError } from '../../lib/errors';
+import { ConflictError, NotFoundError, ForbiddenError } from '../../lib/errors';
 import { buildPaginationMeta } from '../../lib/apiResponse';
+import { logActivity } from '../../lib/auditLog';
+import { AccessTokenPayload } from '../../lib/jwt';
+import { isPartnerEvent } from '../partner-notifications/partnerMessages';
 
 interface ListParams {
   page: number;
@@ -87,8 +90,20 @@ export async function listTemplates(triggerKey?: string) {
   return NotificationTemplateModel.find(filter).sort({ triggerKey: 1, channel: 1 });
 }
 
-export async function updateTemplate(id: string, data: { bodyTemplate?: string; subjectTemplate?: string; active?: boolean }) {
-  const template = await NotificationTemplateModel.findByIdAndUpdate(id, data, { new: true, runValidators: true });
+export interface TemplateChange { bodyTemplate?: string; subjectTemplate?: string; active?: boolean; campaignName?: string | null }
+
+export async function updateTemplate(id: string, { campaignName, ...data }: TemplateChange, actor: AccessTokenPayload) {
+  const before = await NotificationTemplateModel.findById(id).lean();
+  if (!before) throw new NotFoundError('Notification template not found');
+  if (campaignName !== undefined && !(before.channel === 'WHATSAPP' && isPartnerEvent(before.triggerKey))) {
+    throw new ConflictError('The campaign name can only be set for the partner messages', 'CAMPAIGN_NOT_EDITABLE');
+  }
+  const template = await NotificationTemplateModel.findByIdAndUpdate(id, {
+    $set: { ...data, ...(campaignName ? { campaignName } : {}) },
+    ...(campaignName === null || campaignName === '' ? { $unset: { campaignName: 1 } } : {}),
+  }, { new: true, runValidators: true });
   if (!template) throw new NotFoundError('Notification template not found');
+  const parts = (row: { active: boolean; campaignName?: string }) => ({ active: row.active, campaignName: row.campaignName });
+  await logActivity({ entityType: 'NOTIFICATION_TEMPLATE', entityId: id, user: actor, action: 'UPDATED', module: 'notifications', oldValue: parts(before), newValue: { trigger: template.triggerKey, channel: template.channel, ...parts(template) } });
   return template;
 }

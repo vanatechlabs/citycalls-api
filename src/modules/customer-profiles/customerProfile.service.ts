@@ -7,14 +7,18 @@ import { HelpNowQuickBookingModel } from '../websites/help-now/quick-bookings/he
 import { ActorSnapshot } from '../../lib/actor';
 import { ConflictError, NotFoundError } from '../../lib/errors';
 import { buildXlsx, indiaExcelDate, XlsxColumn } from '../../lib/xlsxBuilder';
-import { CityCallsCustomerModel, ICityCallsCustomer } from './customerProfile.model';
+import { ServiceModel } from '../catalog/catalog.model';
+import { SERVICE_REQUEST_STATUSES, ServiceRequestModel } from '../service-requests/serviceRequests.model';
+import { CityCallsCustomerModel, CustomerOrigin, ICityCallsCustomer } from './customerProfile.model';
 import {
   contactFromCallEnquiry, contactFromRegistration, contactFromWebsiteEnquiry, normalizePhone, recordCustomerContact,
 } from './customerProfile.sync';
+import { callStateOfJob, jobGroup, jobStatusesIn } from './requestStatus';
 
 // Customer Section: the top-bar search, All Customers and the customer
 // profile. Counts and history are read live from Service Calls
-// (registrations), Call Enquiries and website enquiries by mobile number.
+// (registrations), jobs (service requests), Call Enquiries and website
+// enquiries by mobile number.
 
 const OPEN_STATUSES: RegistrationStatus[] = ['NEW', 'ACTIVE', 'PENDING', 'REOPENED'];
 // Profiles still in All Customers (not removed).
@@ -72,7 +76,7 @@ async function statsForPhones(phones: string[]): Promise<Map<string, PhoneStats>
           cancelled: { $sum: { $cond: [{ $eq: ['$status', 'CANCELLED'] }, 1, 0] } },
           reopens: {
             $sum: {
-              $size: { $filter: { input: { $ifNull: ['$statusHistory', []] }, as: 'h', cond: { $eq: ['$$h.to', 'REOPENED'] } } },
+              $size: { $filter: { input: { $ifNull: ['$statusHistory', []] }, as: 'h', cond: { $and: [{ $eq: ['$$h.to', 'REOPENED'] }, { $ne: ['$$h.viaJob', true] }] } } },
             },
           },
           last: { $max: '$createdAt' },
@@ -99,14 +103,61 @@ async function statsForPhones(phones: string[]): Promise<Map<string, PhoneStats>
       lastServiceAt: r.last,
     });
   }
+  // Jobs booked in the app or made in the CRM count as services too. One made
+  // from a call is that call, and a repeat visit is a reopen, not a service.
+  for (const [phone, own] of await jobStatsForPhones(phones)) {
+    const row = stats.get(phone)!;
+    row.services += own.total - own.cancelled;
+    row.completed += own.completed;
+    row.open += own.total - own.cancelled - own.completed;
+    row.cancelled += own.cancelled;
+    row.reopens += own.reopens;
+    if (own.last && (!row.lastServiceAt || own.last > row.lastServiceAt)) row.lastServiceAt = own.last;
+  }
   for (const e of callEnquiries) stats.get(e._id)!.enquiries = e.count;
   for (const e of webEnquiries) stats.get(e._id)!.webEnquiries = e.count;
   return stats;
 }
 
+interface JobStats { total: number; completed: number; cancelled: number; reopens: number; last?: Date }
+
+async function jobStatsForPhones(phones: string[]): Promise<Map<string, JobStats>> {
+  const profiles = await CityCallsCustomerModel.find({ phone: { $in: phones }, 'customerIds.0': { $exists: true } }).select('phone customerIds').lean();
+  if (!profiles.length) return new Map();
+  const own = { $and: [{ $ne: ['$isReopen', true] }, { $eq: [{ $type: '$registrationId' }, 'missing'] }] };
+  const inGroup = (statuses: string[]) => ({ $sum: { $cond: [{ $and: [own, { $in: ['$status', statuses] }] }, 1, 0] } });
+  const rows = await ServiceRequestModel.aggregate<JobStats & { _id: unknown }>([
+    { $match: { customerId: { $in: profiles.flatMap((p) => p.customerIds) } } },
+    {
+      $group: {
+        _id: '$customerId',
+        total: { $sum: { $cond: [own, 1, 0] } },
+        completed: inGroup(jobStatusesIn('COMPLETED')),
+        cancelled: inGroup(jobStatusesIn('CANCELLED')),
+        reopens: { $sum: { $cond: [{ $eq: ['$isReopen', true] }, 1, 0] } },
+        last: { $max: '$createdAt' },
+      },
+    },
+  ]);
+  const byCustomer = new Map(rows.map((row) => [String(row._id), row]));
+  return new Map(profiles.map((profile) => {
+    const sum: JobStats = { total: 0, completed: 0, cancelled: 0, reopens: 0 };
+    for (const id of profile.customerIds) {
+      const row = byCustomer.get(String(id));
+      if (!row) continue;
+      sum.total += row.total;
+      sum.completed += row.completed;
+      sum.cancelled += row.cancelled;
+      sum.reopens += row.reopens;
+      if (!sum.last || (row.last && row.last > sum.last)) sum.last = row.last;
+    }
+    return [profile.phone, sum];
+  }));
+}
+
 const EMPTY_STATS: PhoneStats = { services: 0, completed: 0, open: 0, cancelled: 0, reopens: 0, enquiries: 0, webEnquiries: 0 };
 
-const CUSTOMER_FIELDS = 'customerCode phone name email city state firstSeenAt lastSeenAt lastSource';
+const CUSTOMER_FIELDS = 'customerCode phone name email city state firstSeenAt lastSeenAt lastSource sources';
 
 function withStats<T extends Pick<ICityCallsCustomer, 'phone'>>(customer: T, stats?: PhoneStats) {
   const s = stats ?? EMPTY_STATS;
@@ -230,6 +281,8 @@ export interface CustomerFilterParams {
   to?: string;
   dateField?: 'lastSeenAt' | 'firstSeenAt';
   website?: CustomerWebsite;
+  // Where the customer is known from; someone known from two places matches both.
+  source?: CustomerOrigin;
 }
 
 export interface ListCustomersParams extends CustomerFilterParams {
@@ -268,20 +321,22 @@ async function phonesForWebsite(website: CustomerWebsite) {
 }
 
 // Live profiles matching the search text, date range and website.
-async function customerFilter({ q, from, to, dateField = 'lastSeenAt', website }: CustomerFilterParams) {
+async function customerFilter({ q, from, to, dateField = 'lastSeenAt', website, source }: CustomerFilterParams) {
   const range = dateRangeFilter(from, to);
   const base = {
     ...LIVE,
     ...(range ? { [dateField]: range } : {}),
     ...(website ? { phone: { $in: await phonesForWebsite(website) } } : {}),
+    ...(source ? { sources: source } : {}),
   };
   if (!q || q.trim().length < 1) return base;
   const { rx, phoneRx } = parseSearch(q);
   // A Service Call / Call Enquiry / website enquiry number finds its customer too.
-  const [regPhones, callPhones, webPhones] = await Promise.all([
+  const [regPhones, callPhones, webPhones, jobs] = await Promise.all([
     RegistrationModel.distinct('phone', { registrationNo: rx }),
     CallEnquiryModel.distinct('phone', { enquiryNo: rx }),
     EnquiryModel.distinct('phone', { referenceNo: rx }),
+    ServiceRequestModel.find({ number: rx }).select('customerId').limit(200).lean(),
   ]);
   const byNumber = [...new Set([...regPhones, ...callPhones, ...webPhones])].slice(0, 200);
   return {
@@ -290,11 +345,30 @@ async function customerFilter({ q, from, to, dateField = 'lastSeenAt', website }
       { customerCode: rx }, { name: rx }, { email: rx }, { city: rx },
       ...(phoneRx ? [{ phone: phoneRx }, { altPhone: phoneRx }] : []),
       ...(byNumber.length ? [{ phone: { $in: byNumber } }] : []),
+      ...(jobs.length ? [{ customerIds: { $in: jobs.map((job) => job.customerId) } }] : []),
     ],
   };
 }
 
-// Adds `status` (CUSTOMER_STATUSES) to each profile from their latest call.
+// A job's status in the words of a call, as an aggregation expression.
+const jobStatusAsCall = {
+  $switch: {
+    branches: CUSTOMER_STATUSES.map((status) => {
+      const matches = (isReopen: boolean) => SERVICE_REQUEST_STATUSES.filter((job) => {
+        const state = callStateOfJob({ status: job, isReopen });
+        return (state.partPending ? 'PART_PENDING' : state.status) === status;
+      });
+      return {
+        case: { $in: ['$latestJob.status', { $cond: [{ $eq: ['$latestJob.isReopen', true] }, matches(true), matches(false)] }] },
+        then: status,
+      };
+    }),
+    default: 'ACTIVE',
+  },
+};
+
+// Adds `status` (CUSTOMER_STATUSES) to each profile from their latest call or
+// job, whichever is newer. (A job made from a call is newer than that call.)
 const STATUS_STAGES: PipelineStage[] = [
   {
     $lookup: {
@@ -304,26 +378,41 @@ const STATUS_STAGES: PipelineStage[] = [
         { $match: { $expr: { $eq: ['$phone', '$$phone'] } } },
         { $sort: { createdAt: -1, _id: -1 } },
         { $limit: 1 },
-        { $project: { status: 1, partPending: 1 } },
+        { $project: { status: 1, partPending: 1, createdAt: 1 } },
       ],
       as: 'latestCall',
     },
   },
-  { $set: { latestCall: { $arrayElemAt: ['$latestCall', 0] } } },
+  {
+    $lookup: {
+      from: ServiceRequestModel.collection.name,
+      localField: 'customerIds',
+      foreignField: 'customerId',
+      pipeline: [{ $sort: { createdAt: -1, _id: -1 } }, { $limit: 1 }, { $project: { status: 1, isReopen: 1, createdAt: 1, number: 1 } }],
+      as: 'latestJob',
+    },
+  },
+  { $set: { latestCall: { $arrayElemAt: ['$latestCall', 0] }, latestJob: { $arrayElemAt: ['$latestJob', 0] } } },
   {
     $set: {
       status: {
         $cond: [
-          { $ifNull: ['$latestCall', false] },
+          { $and: [{ $ifNull: ['$latestJob', false] }, { $gt: ['$latestJob.createdAt', '$latestCall.createdAt'] }] },
+          jobStatusAsCall,
           {
             $cond: [
-              { $and: [{ $eq: ['$latestCall.status', 'PENDING'] }, { $eq: ['$latestCall.partPending', true] }] },
-              'PART_PENDING',
-              '$latestCall.status',
+              { $ifNull: ['$latestCall', false] },
+              {
+                $cond: [
+                  { $and: [{ $eq: ['$latestCall.status', 'PENDING'] }, { $eq: ['$latestCall.partPending', true] }] },
+                  'PART_PENDING',
+                  '$latestCall.status',
+                ],
+              },
+              // No call yet: closed only when closed here after their latest enquiry.
+              { $cond: [{ $gte: ['$enquiryClosed.at', '$lastSeenAt'] }, 'CLOSED', 'NEW'] },
             ],
           },
-          // No call yet: closed only when closed here after their latest enquiry.
-          { $cond: [{ $gte: ['$enquiryClosed.at', '$lastSeenAt'] }, 'CLOSED', 'NEW'] },
         ],
       },
     },
@@ -333,17 +422,19 @@ const STATUS_STAGES: PipelineStage[] = [
 
 const ROW_FIELDS = {
   customerCode: 1, phone: 1, name: 1, email: 1, city: 1, state: 1, pincode: 1,
-  firstSeenAt: 1, lastSeenAt: 1, lastSource: 1, createdAt: 1, status: 1,
+  firstSeenAt: 1, lastSeenAt: 1, lastSource: 1, sources: 1, createdAt: 1, status: 1,
+  'latestJob._id': 1, 'latestJob.number': 1, 'latestJob.status': 1, 'latestJob.createdAt': 1,
 };
 
-type CustomerRow = Pick<ICityCallsCustomer, 'customerCode' | 'phone' | 'name' | 'email' | 'city' | 'state' | 'pincode' | 'firstSeenAt' | 'lastSeenAt' | 'lastSource' | 'createdAt'> & {
+type CustomerRow = Pick<ICityCallsCustomer, 'customerCode' | 'phone' | 'name' | 'email' | 'city' | 'state' | 'pincode' | 'firstSeenAt' | 'lastSeenAt' | 'lastSource' | 'sources' | 'createdAt'> & {
   _id: unknown;
   status: CustomerStatus;
+  latestJob?: { _id: unknown; number: string; status: string; createdAt: Date };
 };
 
 // Where the customer's latest call / enquiry came from, and who added it.
 export interface CustomerSource {
-  kind: 'WEBSITE' | 'ADD_NEW_CALL' | 'CALL_ENQUIRY';
+  kind: 'WEBSITE' | 'ADD_NEW_CALL' | 'CALL_ENQUIRY' | 'MOBILE_APP' | 'CRM';
   label: string;
   // e.g. "Quick Booking", "Just Dial", "Help Now booking".
   detail?: string;
@@ -360,6 +451,7 @@ export interface LatestCall {
   serviceName: string;
   status: RegistrationStatus;
   partPending?: boolean;
+  createdAt: Date;
 }
 
 // Each phone's latest document in a collection, with only `fields`.
@@ -409,12 +501,19 @@ async function activityForPhones(phones: string[]) {
     const source = options.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())[0] ?? null;
     out.set(phone, {
       latestCall: call
-        ? { _id: call._id, registrationNo: call.registrationNo, serviceName: call.serviceName, status: call.status, partPending: !!call.partPending }
+        ? { _id: call._id, registrationNo: call.registrationNo, serviceName: call.serviceName, status: call.status, partPending: !!call.partPending, createdAt: call.createdAt }
         : null,
       source,
     });
   }
   return out;
+}
+
+// Someone with no call or enquiry on record came from the app or was added by the office.
+function sourceWithoutCalls(customer: Pick<CustomerRow, 'sources' | 'createdAt' | 'firstSeenAt'>, job?: CustomerRow['latestJob']): CustomerSource | null {
+  const at = job?.createdAt ?? customer.firstSeenAt;
+  if (customer.sources?.includes('MOBILE_APP')) return { kind: 'MOBILE_APP', label: 'Mobile App', ref: job?.number, at };
+  return customer.sources?.includes('CRM') ? { kind: 'CRM', label: 'CRM', ref: job?.number, at } : null;
 }
 
 export async function listCustomers({ page, limit, sort, status, ...filterParams }: ListCustomersParams) {
@@ -431,11 +530,17 @@ export async function listCustomers({ page, limit, sort, status, ...filterParams
   const phones = customers.map((c) => c.phone);
   const [stats, activity] = await Promise.all([statsForPhones(phones), activityForPhones(phones)]);
   return {
-    items: customers.map((c) => ({
-      ...withStats(c, stats.get(c.phone)),
-      latestCall: activity.get(c.phone)?.latestCall ?? null,
-      source: activity.get(c.phone)?.source ?? null,
-    })),
+    items: customers.map(({ latestJob, ...c }) => {
+      const { latestCall = null, source = null } = activity.get(c.phone) ?? {};
+      return {
+        ...withStats(c, stats.get(c.phone)),
+        sources: c.sources ?? [],
+        latestCall,
+        // Only when it is their latest request; then the status is the job's and changes there.
+        latestJob: latestJob && (!latestCall || latestJob.createdAt > latestCall.createdAt) ? latestJob : null,
+        source: source ?? sourceWithoutCalls(c, latestJob),
+      };
+    }),
     pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
   };
 }
@@ -464,7 +569,12 @@ export async function setCustomerStatus(
   actor: ActorSnapshot,
 ) {
   const customer = await findCustomer(key);
-  const latest = await RegistrationModel.findOne({ phone: customer.phone }).sort({ createdAt: -1, _id: -1 }).select('_id').lean();
+  const latest = await RegistrationModel.findOne({ phone: customer.phone }).sort({ createdAt: -1, _id: -1 }).select('_id createdAt').lean();
+  // Their status is their latest request's; when that is a job, the job is what has to move.
+  const job = await ServiceRequestModel.findOne({ customerId: { $in: customer.customerIds ?? [] } }).sort({ createdAt: -1 }).select('number createdAt').lean();
+  if (job && (!latest || job.createdAt > latest.createdAt)) {
+    throw new ConflictError(`This customer's latest request is job ${job.number}. Change that job from the Requests list; the customer's status follows it.`, 'CALL_FOLLOWS_JOB');
+  }
   if (!latest) {
     if (registrationId) throw new ConflictError('This call is no longer on record — refresh the list and try again.');
     if (status !== 'CLOSED') throw new ConflictError('No service call yet — a New Enquiry can only be closed. Add a call to move it further.');
@@ -557,18 +667,22 @@ export async function getCustomerProfile(key: string) {
   const customer = await findCustomer(key);
   const phone = customer.phone;
 
-  const [registrations, callEnquiries, websiteEnquiries] = await Promise.all([
+  const [registrations, callEnquiries, websiteEnquiries, jobs] = await Promise.all([
     RegistrationModel.find({ phone })
       .sort({ createdAt: -1 })
       .select('registrationNo source fullName email address city state pincode serviceName serviceCategory brand applianceType capacity issues status statusHistory preferredDate timeSlot couponCode createdAt')
       .lean(),
     CallEnquiryModel.find({ phone }).sort({ createdAt: -1 }).select('enquiryNo name serviceName serviceCategory source status registrationId registrationNo remarks createdAt').lean(),
     EnquiryModel.find({ phone }).sort({ createdAt: -1 }).select('referenceNo type services subject status createdAt').lean(),
+    ServiceRequestModel.find({ customerId: { $in: customer.customerIds ?? [] }, registrationId: { $exists: false } })
+      .sort({ createdAt: -1 }).select('number source serviceId status isReopen addressSnapshot scheduledDate scheduledSlot completedAt createdAt').lean(),
   ]);
+  const catalogue = new Map((await ServiceModel.find({ _id: { $in: jobs.map((job) => job.serviceId) } }).select('name').lean()).map((service) => [String(service._id), service.name]));
 
   const services = registrations.map((r) => {
     const history = r.statusHistory ?? [];
-    const reopens = history.filter((h) => h.to === 'REOPENED').length;
+    // Reopened through its job: the repeat visit is counted as a job of its own.
+    const reopens = history.filter((h) => h.to === 'REOPENED' && !h.viaJob).length;
     const closed = [...history].reverse().find((h) => h.to === 'CLOSED');
     return {
       _id: r._id,
@@ -590,6 +704,23 @@ export async function getCustomerProfile(key: string) {
     };
   });
   const active = services.filter((s) => s.status !== 'CANCELLED');
+  // App bookings and jobs made in the CRM. One made from a call is already in
+  // `services`; a repeat visit belongs to the job it repeats.
+  const bookings = jobs.map((job) => ({
+    _id: job._id,
+    number: job.number,
+    source: job.source === 'CUSTOMER_APP' ? 'MOBILE_APP' : job.isReopen ? 'REOPEN' : 'CRM',
+    serviceName: catalogue.get(String(job.serviceId)) ?? 'Service',
+    status: job.status,
+    statusGroup: jobGroup(job.status),
+    scheduledDate: job.scheduledDate,
+    scheduledSlot: job.scheduledSlot,
+    completedAt: job.completedAt,
+    createdAt: job.createdAt,
+    city: job.addressSnapshot.city,
+  }));
+  const firstVisits = bookings.filter((b) => b.source !== 'REOPEN');
+  const liveBookings = firstVisits.filter((b) => b.statusGroup !== 'CANCELLED');
 
   // Times each service / category / brand was booked (cancelled calls left out).
   const group = (keyOf: (s: (typeof services)[number]) => string) => {
@@ -619,13 +750,24 @@ export async function getCustomerProfile(key: string) {
     else addresses.set(k, { address: r.address, city: r.city, state: r.state, pincode: r.pincode, lastUsedAt: r.createdAt, times: 1 });
   }
 
-  const dates = active.map((s) => s.createdAt.getTime());
+  for (const job of jobs) {
+    const { line1, line2, city, state, pinCode } = job.addressSnapshot;
+    const address = [line1, line2].filter(Boolean).join(', ');
+    const k = `${address}|${pinCode}`.toLowerCase();
+    const row = addresses.get(k);
+    if (row) {
+      row.times++;
+      if (job.createdAt > row.lastUsedAt) row.lastUsedAt = job.createdAt;
+    } else addresses.set(k, { address, city, state, pincode: pinCode, lastUsedAt: job.createdAt, times: 1 });
+  }
+
+  const dates = [...active, ...liveBookings].map((s) => s.createdAt.getTime());
   const stats = {
-    services: active.length,
-    completed: active.filter((s) => s.status === 'CLOSED').length,
-    open: active.filter((s) => OPEN_STATUSES.includes(s.status)).length,
-    cancelled: services.length - active.length,
-    reopens: active.reduce((sum, s) => sum + s.reopens, 0),
+    services: active.length + liveBookings.length,
+    completed: active.filter((s) => s.status === 'CLOSED').length + liveBookings.filter((b) => b.statusGroup === 'COMPLETED').length,
+    open: active.filter((s) => OPEN_STATUSES.includes(s.status)).length + liveBookings.filter((b) => b.statusGroup !== 'COMPLETED').length,
+    cancelled: services.length - active.length + firstVisits.length - liveBookings.length,
+    reopens: active.reduce((sum, s) => sum + s.reopens, 0) + bookings.length - firstVisits.length,
     reopenedServices: active.filter((s) => s.reopens > 0).length,
     callEnquiries: callEnquiries.length,
     websiteEnquiries: websiteEnquiries.length,
@@ -643,6 +785,7 @@ export async function getCustomerProfile(key: string) {
     byMonth: [...months.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([month, count]) => ({ month, count })),
     addresses: [...addresses.values()].sort((a, b) => b.lastUsedAt.getTime() - a.lastUsedAt.getTime()),
     services,
+    bookings,
     callEnquiries,
     websiteEnquiries,
   };

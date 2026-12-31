@@ -4,6 +4,9 @@ import { requirePermission, ScopedRequest } from '../../../middleware/permission
 import { validate } from '../../../middleware/validate.middleware';
 import { paramAsString, sendSuccess } from '../../../lib/apiResponse';
 import * as service from './storefront.service';
+import { listAppCategories, saveAppCategories } from './appCategories.service';
+import { saveAppCategoriesSchema } from './appCategories.validation';
+import { UnauthorizedError } from '../../../lib/errors';
 import { createThemeSchema, listThemesQuerySchema, updateStorefrontConfigSchema, updateThemeSchema } from './storefront.validation';
 
 const router = Router();
@@ -27,6 +30,15 @@ router.get(`${adminPath}/config`, authMiddleware, requirePermission('marketing',
 }));
 router.put(`${adminPath}/config`, authMiddleware, requirePermission('marketing', 'edit'), validate(updateStorefrontConfigSchema), handle(async (req, res) => {
   sendSuccess(res, await service.updateStorefrontConfig(req.body, req.user?.sub), 'Storefront saved');
+}));
+
+// The categories themselves are added and named in Masters; this is how they look in the app.
+router.get(`${adminPath}/categories`, authMiddleware, requirePermission('marketing', 'view'), handle(async (_req, res) => {
+  sendSuccess(res, await listAppCategories(), 'Categories fetched successfully');
+}));
+router.put(`${adminPath}/categories`, authMiddleware, requirePermission('marketing', 'edit'), validate(saveAppCategoriesSchema), handle(async (req, res) => {
+  if (!req.user) throw new UnauthorizedError();
+  sendSuccess(res, await saveAppCategories(req.body, req.user), 'Categories saved');
 }));
 
 router.get(`${adminPath}/themes`, authMiddleware, requirePermission('marketing', 'view'), validate(listThemesQuerySchema, 'query'), handle(async (req, res) => {

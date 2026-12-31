@@ -13,6 +13,8 @@ export interface INotificationTemplate extends Document {
   bodyTemplate: string;
   variables: string[];
   active: boolean;
+  /** WhatsApp only: the live AiSensy campaign that sends it. Wins over the server setting. */
+  campaignName?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -25,6 +27,7 @@ const notificationTemplateSchema = new Schema<INotificationTemplate>(
     bodyTemplate: { type: String, required: true },
     variables: { type: [String], default: [] },
     active: { type: Boolean, default: true },
+    campaignName: { type: String, trim: true, maxlength: 100 },
   },
   { timestamps: true }
 );
@@ -35,7 +38,7 @@ export const NotificationTemplateModel = model<INotificationTemplate>('Notificat
 
 // docs/09-database-architecture.md §2 "notifications" — one document per
 // {recipient, channel} delivery attempt.
-export const NOTIFICATION_STATUSES = ['PENDING', 'SENT', 'DELIVERED', 'READ', 'FAILED', 'SKIPPED_INTEGRATION_DISABLED'] as const;
+export const NOTIFICATION_STATUSES = ['PENDING', 'SENT', 'DELIVERED', 'READ', 'FAILED', 'SKIPPED_INTEGRATION_DISABLED', 'NOT_CONFIGURED'] as const;
 export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
 
 // Who the message was meant for. Staff screens (the admin bell) show only
@@ -44,7 +47,32 @@ export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
 export const NOTIFICATION_AUDIENCES = ['CUSTOMER', 'STAFF', 'VENDOR'] as const;
 export type NotificationAudience = (typeof NOTIFICATION_AUDIENCES)[number];
 
+/**
+ * A message that is queued here first and sent by the scheduler
+ * (partner-notifications), so a restart loses nothing.
+ */
+export interface NotificationOutbox {
+  /** Event + application + attempt. The database takes each one once. */
+  dedupeKey: string;
+  applicationId: string;
+  applicationNo?: string;
+  recipientName: string;
+  /** Exactly what fills {{1}}, {{2}}… already cleaned. */
+  params: string[];
+  campaignName?: string;
+  /** Automatic tries left; retryCount counts all tries made. */
+  triesLeft: number;
+  nextTryAt?: Date;
+  /** Set while a server copy is sending it. */
+  lockedUntil?: Date;
+  /** AiSensy's id for the message; delivery reports are matched on it. */
+  providerMessageId?: string;
+  deliveredAt?: Date;
+  tries: { at: Date; sent: boolean; error?: string }[];
+}
+
 export interface INotification extends Document {
+  outbox?: NotificationOutbox;
   // Absent on admin broadcasts (push campaigns), which have no template.
   templateId?: Types.ObjectId;
   audience?: NotificationAudience;
@@ -87,11 +115,31 @@ const notificationSchema = new Schema<INotification>(
     sentAt: { type: Date },
     readAt: { type: Date },
     failureReason: { type: String },
+    outbox: {
+      type: new Schema<NotificationOutbox>({
+        dedupeKey: { type: String, required: true },
+        applicationId: { type: String, required: true },
+        applicationNo: String,
+        recipientName: { type: String, required: true },
+        params: { type: [String], default: [] },
+        campaignName: String,
+        triesLeft: { type: Number, default: 0 },
+        nextTryAt: Date,
+        lockedUntil: Date,
+        providerMessageId: String,
+        deliveredAt: Date,
+        tries: { type: [new Schema({ at: { type: Date, required: true }, sent: { type: Boolean, required: true }, error: String }, { _id: false })], default: [] },
+      }, { _id: false }),
+      required: false,
+    },
   },
   { timestamps: true }
 );
 
 notificationSchema.index({ recipientUserId: 1, status: 1, createdAt: -1 });
 notificationSchema.index({ status: 1, retryCount: 1 });
+notificationSchema.index({ 'outbox.dedupeKey': 1 }, { unique: true, partialFilterExpression: { 'outbox.dedupeKey': { $type: 'string' } } });
+notificationSchema.index({ 'outbox.nextTryAt': 1 }, { partialFilterExpression: { 'outbox.nextTryAt': { $type: 'date' } } });
+notificationSchema.index({ 'outbox.providerMessageId': 1 }, { partialFilterExpression: { 'outbox.providerMessageId': { $type: 'string' } } });
 
 export const NotificationModel = model<INotification>('Notification', notificationSchema);

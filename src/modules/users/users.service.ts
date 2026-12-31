@@ -10,6 +10,9 @@ import { ROLES, Role, UserStatus, DataScope } from './users.types';
 import { loadPermissionCache } from '../../lib/permissionCache';
 import { logActivity } from '../../lib/auditLog';
 import { AccessTokenPayload } from '../../lib/jwt';
+import { EmployeeModel } from '../employees/employees.model';
+import { VendorTechnicianModel } from '../vendors/vendors.model';
+import { CUSTOMER_ROLES, findUsersByMobile, storedMobile } from './mobile';
 
 function humanizeRole(role: string): string {
   return role
@@ -269,19 +272,18 @@ interface ListParams {
   branchId?: string;
   status?: UserStatus;
   q?: string;
+  staff?: boolean;
 }
 
 export async function listUsers(params: ListParams) {
   const filter: Record<string, unknown> = {};
   if (params.role) filter.role = params.role;
+  else if (params.staff) filter.role = { $nin: CUSTOMER_ROLES };
   if (params.branchId) filter.branchId = params.branchId;
   if (params.status) filter.status = params.status;
   if (params.q) {
-    filter.$or = [
-      { name: { $regex: params.q, $options: 'i' } },
-      { mobile: { $regex: params.q, $options: 'i' } },
-      { email: { $regex: params.q, $options: 'i' } },
-    ];
+    const text = { $regex: params.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    filter.$or = [{ name: text }, { mobile: text }, { email: text }];
   }
 
   const skip = (params.page - 1) * params.limit;
@@ -318,14 +320,16 @@ export async function createUser(
   actorId: string
 ) {
   await assertValidRole(data.role);
-  const existing = await UserModel.findOne({ mobile: data.mobile });
-  if (existing) throw new ConflictError('A user with this mobile number already exists', 'DUPLICATE_RECORD');
+  // Saved one way (10 digits) and looked up in every older spelling, so one
+  // person can't end up with two logins.
+  const mobile = storedMobile(data.mobile);
+  if ((await findUsersByMobile(mobile)).length) throw new ConflictError('A user with this mobile number already exists', 'DUPLICATE_RECORD');
 
   const passwordHash = await hashPassword(data.password);
   const created = await UserModel.create({
     name: data.name,
     email: data.email,
-    mobile: data.mobile,
+    mobile,
     passwordHash,
     role: data.role,
     branchId: data.branchId,
@@ -334,7 +338,14 @@ export async function createUser(
     vendorId: data.vendorId,
     createdBy: actorId,
   });
+  await joinVendorTeam(created);
   return created.populate('createdBy', 'name');
+}
+
+/** A vendor's technician signs in only when they are on the company's team, so a login made here is put on it. */
+async function joinVendorTeam(user: { _id: unknown; role: string; vendorId?: unknown }): Promise<void> {
+  if (user.role !== 'VENDOR_TECHNICIAN' || !user.vendorId) return;
+  await VendorTechnicianModel.updateOne({ userId: user._id }, { $setOnInsert: { vendorId: user.vendorId, active: true } }, { upsert: true });
 }
 
 export async function updateUser(id: string, data: Record<string, unknown>, actorId: string) {
@@ -351,6 +362,7 @@ export async function updateUser(id: string, data: Record<string, unknown>, acto
   if (!user) throw new NotFoundError('User not found');
   // A new role / status / branch applies on their very next request.
   clearUserAccessCache(id);
+  await joinVendorTeam(user);
 
   // Deactivating a user revokes all their active sessions immediately.
   if (data.status === 'INACTIVE') {
@@ -380,6 +392,10 @@ export async function deleteUser(id: string, actor: AccessTokenPayload) {
 
   const user = await UserModel.findById(id);
   if (!user) throw new NotFoundError('User not found');
+  // The record would stay behind with nobody in it.
+  if (await EmployeeModel.exists({ userId: id }) || await VendorTechnicianModel.exists({ userId: id })) {
+    throw new ConflictError(`${user.name} is still listed as an employee or a vendor's technician. Switch the login off instead, or delete that record first.`, 'LOGIN_IN_USE');
+  }
 
   await user.deleteOne();
   clearUserAccessCache(id);

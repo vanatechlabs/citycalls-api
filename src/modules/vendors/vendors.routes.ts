@@ -11,6 +11,7 @@ import {
   inviteVendorTechnicianSchema,
   updateVendorTechnicianSchema,
 } from './vendors.validation';
+import { paperReview } from '../onboarding/partner.validation';
 import * as ctrl from './vendors.controller';
 
 const router = Router();
@@ -51,5 +52,6 @@ router.patch(
   validate(updateVendorTechnicianSchema),
   ctrl.updateVendorTechnicianHandler
 );
+router.patch('/vendors/:id/technicians/:technicianId/papers', authMiddleware, requirePermission('vendors', 'edit'), validate(paperReview), ctrl.reviewTechnicianPaperHandler);
 
 export default router;

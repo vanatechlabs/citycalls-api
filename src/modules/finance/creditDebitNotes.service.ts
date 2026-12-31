@@ -6,6 +6,7 @@ import { getNextNumber, currentFinancialYear } from '../../lib/numbering';
 import { generateDocumentPdf } from '../../lib/pdfGenerator';
 import { logActivity } from '../../lib/auditLog';
 import { AccessTokenPayload } from '../../lib/jwt';
+import { deductRefund } from '../payouts/payoutReversals';
 
 interface NoteInput {
   invoiceId: string;
@@ -45,6 +46,11 @@ export async function issueCreditNote(input: NoteInput, actor: AccessTokenPayloa
     newValue: { creditNoteId: note._id, amount: input.amount },
     reason: input.reason,
   });
+
+  // A partner vendor's job: their share of the refund comes off what we pay
+  // them. The credit note stands even if this fails; Payouts → Check for
+  // problems lists refunds that were not deducted.
+  await deductRefund(note, actor).catch((error) => console.error(`[credit-notes] vendor deduction for ${note.number} failed`, error));
 
   return note;
 }

@@ -1,5 +1,6 @@
 import { Document, Schema, Types, model } from 'mongoose';
 import type { SceneClip, ThemeGraphics } from './themeGraphics';
+import type { CategoryLayout, HomeText } from './homeText';
 
 export const STORE_EFFECTS = [
   'snow', 'stars', 'fairyLights', 'confetti', 'tricolor', 'sparkles',
@@ -7,11 +8,13 @@ export const STORE_EFFECTS = [
 ] as const;
 export type StoreEffect = (typeof STORE_EFFECTS)[number];
 
-// Built-in looks the app already knows; an admin theme starts from one of
-// them so any colour it leaves out still looks right.
+// Looks an admin theme starts from. Apps know the ones of their own version;
+// one from after that (the last row) falls back to classic there, so such a
+// theme always goes out with every colour set (themeBases.ts).
 export const STORE_THEME_BASES = [
   'classic', 'clappro', 'higlow',
   'christmas', 'newyear', 'sankranti', 'republicday', 'holi', 'eid', 'independenceday', 'rakhi', 'janmashtami', 'ganesh', 'onam', 'navratri', 'diwali',
+  'shivratri', 'ramnavami', 'dussehra', 'karwachauth', 'chhath', 'gurunanak',
 ] as const;
 
 // Festival items: pictures the admin uploads (a character, a 3D object: PNG,
@@ -127,6 +130,11 @@ export interface IStorefrontConfig extends Document {
   navBubble?: unknown;
   autoCategoryTabs: boolean;
   checkout: { onlinePayment: boolean; payAfterService: boolean };
+  /** Missing until the admin styles it: the app then shows its own headline. */
+  homeText?: HomeText;
+  categoryLayout?: CategoryLayout;
+  /** Show the category list on the All tab as well. */
+  allTabCategories: boolean;
   updatedBy?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -144,6 +152,10 @@ const configSchema = new Schema<IStorefrontConfig>(
       onlinePayment: { type: Boolean, default: true },
       payAfterService: { type: Boolean, default: true },
     },
+    // Checked by homeText.ts on the way in.
+    homeText: { type: Schema.Types.Mixed },
+    categoryLayout: { type: Schema.Types.Mixed },
+    allTabCategories: { type: Boolean, default: true },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true, minimize: false }

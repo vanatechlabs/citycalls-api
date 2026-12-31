@@ -1,4 +1,4 @@
-import { HappyCallModel } from './happyCalls.model';
+import { HappyCallModel, HappyCallOutcome, HappyCallStatus } from './happyCalls.model';
 import { ReopenRecordModel } from './reopenRecords.model';
 import { ServiceRequestModel } from '../service-requests/serviceRequests.model';
 import { updateStatus } from '../service-requests/serviceRequests.service';
@@ -6,6 +6,7 @@ import { NotFoundError, ConflictError } from '../../lib/errors';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 import { logActivity } from '../../lib/auditLog';
 import { trigger } from '../../lib/notifications';
+import { officeRecipients } from '../../lib/jobNotifications';
 import { UserModel } from '../users/users.model';
 import { AccessTokenPayload } from '../../lib/jwt';
 
@@ -72,12 +73,33 @@ export async function listAllReopenRequests(params: { page: number; limit: numbe
 
 const MAX_UNREACHABLE_RETRIES = 2; // docs/06-complete-workflow-document.md Stage 10: "2 retries over 5 days before giving up"
 
-export async function scheduleHappyCall(serviceRequestId: string, assignedTo: string) {
+/** The happy-call person of the job's branch (or of the whole company) with the fewest open calls. */
+async function whoCalls(branchId?: unknown): Promise<string | undefined> {
+  const people = await UserModel.find({ role: 'HAPPY_CALL_EXECUTIVE', status: 'ACTIVE', $or: [{ branchId: branchId ?? null }, { branchId: null }] }).select('_id').lean();
+  if (!people.length) return undefined;
+  const open = await HappyCallModel.aggregate<{ _id: unknown; n: number }>([{ $match: { assignedTo: { $in: people.map((p) => p._id) }, status: { $ne: 'COMPLETED' } } }, { $group: { _id: '$assignedTo', n: { $sum: 1 } } }]);
+  const busy = new Map(open.map((row) => [String(row._id), row.n]));
+  return people.map((p) => String(p._id)).sort((x, y) => (busy.get(x) ?? 0) - (busy.get(y) ?? 0))[0];
+}
+
+/**
+ * The one happy call of a job, made when the technician finishes. It goes its
+ * own way from there: the job is paid and closed whether or not anybody has called.
+ */
+export async function scheduleHappyCall(serviceRequestId: string, assignedTo?: string) {
   const existing = await HappyCallModel.findOne({ serviceRequestId });
   if (existing) return existing;
-
-  return HappyCallModel.create({ serviceRequestId, assignedTo });
+  const job = await ServiceRequestModel.findById(serviceRequestId).select('branchId').lean();
+  const caller = assignedTo ?? await whoCalls(job?.branchId);
+  const call = await HappyCallModel.findOneAndUpdate(
+    { serviceRequestId },
+    { $setOnInsert: { ...(caller ? { assignedTo: caller } : {}), status: 'PENDING', outcomeStatus: 'PENDING' } },
+    { new: true, upsert: true, setDefaultsOnInsert: true },
+  );
+  if (caller) await trigger('HAPPY_CALL_DUE', { recipient: { userId: caller }, variables: { serviceRequestId } });
+  return call;
 }
+
 export async function submitCustomerFeedback(serviceRequestId: string, rating: number, remarks: string | undefined) {
   let happyCall = await HappyCallModel.findOne({ serviceRequestId });
   if (!happyCall) {
@@ -89,9 +111,10 @@ export async function submitCustomerFeedback(serviceRequestId: string, rating: n
   return happyCall;
 }
 
-export async function listHappyCalls(params: { page: number; limit: number; status?: string; assignedTo?: string }) {
+export async function listHappyCalls(params: { page: number; limit: number; status?: string; outcomeStatus?: string; assignedTo?: string }) {
   const filter: Record<string, unknown> = {};
   if (params.status) filter.status = params.status;
+  if (params.outcomeStatus) filter.outcomeStatus = params.outcomeStatus;
   if (params.assignedTo) filter.assignedTo = params.assignedTo;
 
   const skip = (params.page - 1) * params.limit;
@@ -114,7 +137,10 @@ export async function getHappyCall(id: string) {
 }
 
 interface OutcomeInput {
-  status: 'PENDING' | 'COMPLETED' | 'UNREACHABLE' | 'RESCHEDULED';
+  /** What older screens send. */
+  status?: HappyCallStatus;
+  /** What the call really led to; wins over `status`. */
+  outcomeStatus?: HappyCallOutcome;
   outcome?: string;
   customerSatisfaction?: number;
   remarks?: string;
@@ -124,35 +150,62 @@ interface OutcomeInput {
   recordingUrl?: string;
 }
 
-// Per docs/06-complete-workflow-document.md Stage 10: outcome recording drives
-// the linked Service Request's terminal transition (HAPPY_CALL_PENDING ->
-// CLOSED), flags escalation, and surfaces reopen intent for staff to action
-// separately through the dedicated reopen endpoint (this never auto-reopens —
-// that's still an explicit, auditable staff/customer action).
+const STATUS_OF_OUTCOME: Record<HappyCallOutcome, HappyCallStatus> = {
+  PENDING: 'PENDING', SCHEDULED: 'RESCHEDULED', ATTEMPTED: 'UNREACHABLE', SUCCESSFUL: 'COMPLETED',
+  UNREACHABLE: 'COMPLETED', CUSTOMER_DISSATISFIED: 'COMPLETED', FOLLOW_UP_REQUIRED: 'RESCHEDULED',
+};
+
+/** What an older record or screen meant. Also used by the migration. */
+export function outcomeOfStatus(call: { status?: string; outcome?: string; reopenRequested?: boolean; escalationRequired?: boolean; customerSatisfaction?: number }): HappyCallOutcome {
+  if (call.status === 'RESCHEDULED') return 'SCHEDULED';
+  if (call.status === 'UNREACHABLE') return 'ATTEMPTED';
+  if (call.status !== 'COMPLETED') return 'PENDING';
+  if (call.outcome === GAVE_UP) return 'UNREACHABLE';
+  if (call.escalationRequired || (call.customerSatisfaction ?? 5) <= 2) return 'CUSTOMER_DISSATISFIED';
+  return call.reopenRequested ? 'FOLLOW_UP_REQUIRED' : 'SUCCESSFUL';
+}
+const GAVE_UP = 'UNREACHABLE_CLOSED_AFTER_RETRIES';
+
+/**
+ * Writes down one call. It never changes the finished job: an unhappy customer
+ * raises an alarm, and another visit is a repeat job somebody books on purpose.
+ */
 export async function recordOutcome(id: string, input: OutcomeInput, actor: AccessTokenPayload) {
   const happyCall = await HappyCallModel.findById(id);
   if (!happyCall) throw new NotFoundError('Happy call not found');
-  if (happyCall.status === 'COMPLETED') {
+  const before = happyCall.outcomeStatus ?? outcomeOfStatus(happyCall);
+  // Older screens know only "completed"; newer ones may still call back an unhappy or unreachable customer.
+  if (before === 'SUCCESSFUL' || (happyCall.status === 'COMPLETED' && !input.outcomeStatus)) {
     throw new ConflictError('This happy call has already been completed', 'HAPPY_CALL_ALREADY_COMPLETED');
   }
 
-  if (input.status === 'UNREACHABLE') {
+  let outcomeStatus = input.outcomeStatus ?? outcomeOfStatus(input);
+  happyCall.outcome = input.outcome;
+  if (outcomeStatus === 'ATTEMPTED') {
     happyCall.retryCount += 1;
-    happyCall.status = happyCall.retryCount > MAX_UNREACHABLE_RETRIES ? 'COMPLETED' : 'UNREACHABLE';
-    happyCall.outcome = happyCall.retryCount > MAX_UNREACHABLE_RETRIES ? 'UNREACHABLE_CLOSED_AFTER_RETRIES' : 'UNREACHABLE';
-  } else {
-    happyCall.status = input.status;
-    happyCall.outcome = input.outcome;
+    const gaveUp = happyCall.retryCount > MAX_UNREACHABLE_RETRIES;
+    if (gaveUp) outcomeStatus = 'UNREACHABLE';
+    happyCall.outcome = gaveUp ? GAVE_UP : 'UNREACHABLE';
   }
-
-  happyCall.callDate = new Date();
+  const now = new Date();
+  happyCall.outcomeStatus = outcomeStatus;
+  happyCall.status = STATUS_OF_OUTCOME[outcomeStatus];
+  // An older screen's "completed" stays completed there, whatever it led to.
+  if (!input.outcomeStatus && input.status === 'COMPLETED') happyCall.status = 'COMPLETED';
+  happyCall.callDate = now;
   happyCall.performedBy = actor.sub as never;
-  happyCall.customerSatisfaction = input.customerSatisfaction;
-  happyCall.remarks = input.remarks;
+  happyCall.customerSatisfaction = input.customerSatisfaction ?? happyCall.customerSatisfaction;
+  happyCall.remarks = input.remarks ?? happyCall.remarks;
   happyCall.reopenRequested = input.reopenRequested;
   happyCall.escalationRequired = input.escalationRequired;
   happyCall.nextFollowUpDate = input.nextFollowUpDate;
-  happyCall.recordingUrl = input.recordingUrl;
+  happyCall.recordingUrl = input.recordingUrl ?? happyCall.recordingUrl;
+  happyCall.attempts.push({
+    at: now, by: actor.sub as never, outcomeStatus,
+    ...(input.remarks ? { remarks: input.remarks } : {}),
+    ...(input.customerSatisfaction ? { customerSatisfaction: input.customerSatisfaction } : {}),
+    ...(input.nextFollowUpDate ? { nextFollowUpDate: input.nextFollowUpDate } : {}),
+  });
   await happyCall.save();
 
   await logActivity({
@@ -161,35 +214,24 @@ export async function recordOutcome(id: string, input: OutcomeInput, actor: Acce
     user: actor,
     action: 'OUTCOME_RECORDED',
     module: 'follow-up',
-    newValue: { status: happyCall.status, reopenRequested: input.reopenRequested, escalationRequired: input.escalationRequired },
+    oldValue: { outcomeStatus: before },
+    newValue: { status: happyCall.status, outcomeStatus, reopenRequested: input.reopenRequested, escalationRequired: input.escalationRequired },
+    reason: input.remarks,
+    sourceApp: 'CRM',
   });
 
-  // Reached a terminal outcome (genuinely completed, or gave up after retries) — close the linked Service Request.
-  if (happyCall.status === 'COMPLETED') {
-    const sr = await ServiceRequestModel.findById(happyCall.serviceRequestId);
-    if (sr && sr.status === 'HAPPY_CALL_PENDING') {
-      await updateStatus(happyCall.serviceRequestId.toString(), 'CLOSED', actor, {
-        reason: `Happy call completed: ${happyCall.outcome ?? 'no outcome recorded'}`,
-      });
-    }
-
-    if (input.escalationRequired && sr) {
-      sr.isEscalated = true;
-      sr.escalationReason = `Happy call flagged dissatisfaction: ${input.remarks ?? ''}`;
-      await sr.save();
-
-      const branchManagers = sr.branchId
-        ? await UserModel.find({ branchId: sr.branchId, role: { $in: ['BRANCH_MANAGER', 'ADMIN', 'SUPER_ADMIN'] } })
-        : await UserModel.find({ role: { $in: ['ADMIN', 'SUPER_ADMIN'] } });
-      for (const manager of branchManagers) {
-        await trigger('HAPPY_CALL_ESCALATION', {
-          recipient: { userId: manager._id.toString() },
-          variables: { serviceRequestId: sr._id.toString(), remarks: input.remarks ?? '' },
-        });
-      }
+  const sr = await ServiceRequestModel.findById(happyCall.serviceRequestId);
+  if (!sr) return happyCall;
+  // Jobs that still wait for this call from before calls went their own way.
+  if (sr.status === 'HAPPY_CALL_PENDING' && happyCall.status === 'COMPLETED') {
+    await updateStatus(String(sr._id), 'CLOSED', actor, { reason: `Happy call completed: ${happyCall.outcome ?? 'no outcome recorded'}` });
+  }
+  if (input.escalationRequired || outcomeStatus === 'CUSTOMER_DISSATISFIED') {
+    await ServiceRequestModel.updateOne({ _id: sr._id }, { $set: { isEscalated: true, escalationReason: `Happy call: customer not satisfied${input.remarks ? `. ${input.remarks}` : ''}` } });
+    for (const userId of await officeRecipients(sr.branchId)) {
+      await trigger('HAPPY_CALL_ESCALATION', { recipient: { userId }, variables: { serviceRequestId: String(sr._id), remarks: input.remarks ?? '' } });
     }
   }
-
   return happyCall;
 }
 

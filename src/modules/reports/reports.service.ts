@@ -6,6 +6,7 @@ import { CampaignModel } from '../marketing/campaigns.model';
 import { DataScope } from '../users/users.types';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { ValidationError } from '../../lib/errors';
+import { employeeReport } from '../performance/performance.service';
 
 export interface ReportParams {
   branchId?: string;
@@ -146,29 +147,9 @@ async function revenueSummary(scope: DataScope, user: AccessTokenPayload, params
 }
 
 async function technicianPerformance(scope: DataScope, user: AccessTokenPayload, params: ReportParams) {
-  const match = {
-    ...branchMatch(scope, user, params),
-    ...dateRangeMatch('createdAt', params),
-    assigneeType: 'EMPLOYEE',
-    assigneeId: { $exists: true },
-  };
-  const byAssignee = await ServiceRequestModel.aggregate([
-    { $match: match },
-    {
-      $group: {
-        _id: '$assigneeId',
-        assigned: { $sum: 1 },
-        completed: { $sum: { $cond: [{ $eq: ['$status', 'CLOSED'] }, 1, 0] } },
-      },
-    },
-    { $sort: { assigned: -1 } },
-  ]);
-  return byAssignee.map((r) => ({
-    employeeId: r._id,
-    assigned: r.assigned,
-    completed: r.completed,
-    completionRate: r.assigned > 0 ? Number((r.completed / r.assigned).toFixed(4)) : 0,
-  }));
+  // The same numbers as Partner performance: one calculation, in modules/performance.
+  const { branchId } = branchMatch(scope, user, params) as { branchId?: Types.ObjectId };
+  return employeeReport({ from: params.dateFrom, to: params.dateTo }, branchId?.toString());
 }
 
 async function campaignPerformance(_scope: DataScope, _user: AccessTokenPayload, params: ReportParams) {

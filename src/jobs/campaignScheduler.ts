@@ -1,6 +1,7 @@
 import { processQueuedCampaignRecipients, queueDueScheduledCampaigns } from '../modules/marketing/campaigns.service';
 import { sendDuePushCampaigns } from '../modules/notifications/pushCampaigns.service';
 import { refreshFirebaseKeyIfStale } from '../modules/notifications/firebaseKey.service';
+import { refreshConnectionsIfStale } from '../modules/config/connections.service';
 import { planFestivalPushesIfDue } from '../modules/notifications/festivalAutopilot';
 
 let running = false;
@@ -9,6 +10,8 @@ export async function runCampaignSchedulerOnce(): Promise<void> {
   if (running) return;
   running = true;
   try {
+    // Keys and campaign names changed on another server copy (once a minute).
+    await refreshConnectionsIfStale().catch((error) => console.error('[connections] refresh failed', error));
     await queueDueScheduledCampaigns();
     await processQueuedCampaignRecipients(100);
     // Picks up a Firebase key uploaded on another server copy (once a minute).

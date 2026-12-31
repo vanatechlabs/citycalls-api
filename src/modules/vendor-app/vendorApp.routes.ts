@@ -2,17 +2,17 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission, ScopedRequest } from '../../middleware/permission.middleware';
 import { validate } from '../../middleware/validate.middleware';
-import { publicBookingRateLimit, publicApiRateLimit } from '../../middleware/rateLimit.middleware';
+import { publicApiRateLimit } from '../../middleware/rateLimit.middleware';
 import { sendSuccess, paramAsString } from '../../lib/apiResponse';
 import { UnauthorizedError, ForbiddenError } from '../../lib/errors';
 import { logActivity } from '../../lib/auditLog';
+import { menuGrantScope } from '../../lib/menuGrants';
+import { getDataScope } from '../../lib/permissionCache';
+import signupRoutes from './signups.routes';
 import * as service from './vendorApp.service';
+import { hostsOf } from '../app-content/ownImages';
 import {
   geoSchema,
-  vendorSignupSchema,
-  listSignupsQuerySchema,
-  approveSignupSchema,
-  rejectSignupSchema,
   setKycSchema,
   kycQueueQuerySchema,
   liveQuerySchema,
@@ -55,10 +55,6 @@ router.get('/public/vendor-app/theme', publicApiRateLimit, handle(async (_req, r
   sendSuccess(res, await service.getPublicVendorAppTheme(), 'Partner app theme');
 }));
 
-router.post('/public/vendor-signups', publicBookingRateLimit, validate(vendorSignupSchema), handle(async (req, res) => {
-  sendSuccess(res, await service.createVendorSignup(req.body), 'Thanks! Our partner team will call you within 2 working days.', null, 201);
-}));
-
 router.get('/vendor-app/config', authMiddleware, handle(async (req, res) => {
   if (!req.user) throw new UnauthorizedError();
   sendSuccess(res, await service.getVendorAppConfigForApp(), 'Partner app settings');
@@ -88,26 +84,9 @@ router.get('/vendor-app/live', authMiddleware, requirePermission('serviceRequest
   sendSuccess(res, await service.listLiveTechnicians(req.query as never, req.scope!, user), 'Live technicians');
 }));
 
-// ── Signups ──────────────────────────────────────────────────────────────────
+// ── Applications to join ─────────────────────────────────────────────────────
 
-router.get('/vendor-app/signups', authMiddleware, requirePermission('vendors', 'create'), validate(listSignupsQuerySchema, 'query'), handle(async (req, res) => {
-  adminOnly(req);
-  const { items, meta } = await service.listVendorSignups(req.query as never);
-  sendSuccess(res, items, 'Partner requests', meta);
-}));
-
-router.patch('/vendor-app/signups/:id/approve', authMiddleware, requirePermission('vendors', 'create'), validate(approveSignupSchema), handle(async (req, res) => {
-  const user = adminOnly(req);
-  const result = await service.approveVendorSignup(paramAsString(req.params.id), req.body, user);
-  await logActivity({ entityType: 'VENDOR', entityId: result.vendorId, user, action: 'VENDOR_SIGNUP_APPROVED', module: 'vendors', newValue: { signupId: paramAsString(req.params.id) } });
-  sendSuccess(res, result, 'Approved. The vendor can now sign in with OTP on their number.');
-}));
-
-router.patch('/vendor-app/signups/:id/reject', authMiddleware, requirePermission('vendors', 'create'), validate(rejectSignupSchema), handle(async (req, res) => {
-  const user = adminOnly(req);
-  const result = await service.rejectVendorSignup(paramAsString(req.params.id), req.body.note, user);
-  sendSuccess(res, result, 'Request rejected');
-}));
+router.use(signupRoutes);
 
 // ── KYC ──────────────────────────────────────────────────────────────────────
 
@@ -121,9 +100,22 @@ router.get('/vendors/:id/kyc', authMiddleware, requirePermission('vendors', 'edi
   sendSuccess(res, await service.getVendorKyc(paramAsString(req.params.id)), 'Vendor KYC');
 }));
 
+router.get('/vendors/:id/kyc/pan', authMiddleware, requirePermission('vendors', 'edit'), handle(async (req, res) => {
+  const user = adminOnly(req);
+  const id = paramAsString(req.params.id);
+  const result = await service.getVendorPan(id);
+  await logActivity({ entityType: 'VENDOR', entityId: id, user, action: 'VENDOR_PAN_VIEWED', module: 'vendors' });
+  res.set('Cache-Control', 'private, no-store');
+  sendSuccess(res, result, 'PAN');
+}));
+
 router.patch('/vendors/:id/kyc', authMiddleware, requirePermission('vendors', 'edit'), validate(setKycSchema), handle(async (req, res) => {
   const user = adminOnly(req);
   const id = paramAsString(req.params.id);
+  // Payments go to a verified account, so this takes the same right as approving a bank change.
+  if (req.body.item === 'bank' && !(getDataScope(user.role, 'vendors', 'approveBank') ?? menuGrantScope(req.menuAccess, 'vendors', 'approveBank'))) {
+    throw new ForbiddenError('Only finance can check bank details');
+  }
   const vendor = await service.setVendorKyc(id, req.body, user);
   await logActivity({ entityType: 'VENDOR', entityId: id, user, action: 'VENDOR_KYC_REVIEWED', module: 'vendors', newValue: req.body });
   sendSuccess(res, vendor, req.body.status === 'VERIFIED' ? 'Marked verified' : req.body.status === 'REJECTED' ? 'Marked rejected' : 'Moved back to pending');
@@ -143,7 +135,7 @@ router.get('/vendor-app/settings', authMiddleware, requirePermission('vendors', 
 
 router.put('/vendor-app/settings', authMiddleware, requirePermission('vendors', 'edit'), validate(updateConfigSchema), handle(async (req, res) => {
   const user = adminOnly(req);
-  const config = await service.updateVendorAppConfig(req.body, user);
+  const config = await service.updateVendorAppConfig(req.body, user, hostsOf(req));
   await logActivity({ entityType: 'VENDOR_APP_CONFIG', entityId: String(config?._id ?? ''), user, action: 'VENDOR_APP_SETTINGS_UPDATED', module: 'vendors', newValue: req.body });
   sendSuccess(res, config, 'Partner app settings saved');
 }));

@@ -2,7 +2,7 @@ import { DEFAULT_SITE_SETTINGS, siteSettingsSchema, siteSettingsUpdateSchema } f
 
 describe('Site settings validation', () => {
   it('the website starts with the see-through navbar and the Google rating', () => {
-    expect(DEFAULT_SITE_SETTINGS).toEqual({ solidNavbar: false, googleRating: 4.9, googleReviewCount: 229 });
+    expect(DEFAULT_SITE_SETTINGS).toMatchObject({ solidNavbar: false, googleRating: 4.9, googleReviewCount: 229 });
     expect(siteSettingsSchema.safeParse(DEFAULT_SITE_SETTINGS).success).toBe(true);
   });
 
@@ -17,5 +17,19 @@ describe('Site settings validation', () => {
     expect(siteSettingsUpdateSchema.parse({ googleRating: 4.8, googleReviewCount: 240 })).toEqual({ googleRating: 4.8, googleReviewCount: 240 });
     for (const googleRating of [0, 5.1, 4.85, '4.9']) expect(siteSettingsUpdateSchema.safeParse({ googleRating }).success).toBe(false);
     for (const googleReviewCount of [-1, 2.5]) expect(siteSettingsUpdateSchema.safeParse({ googleReviewCount }).success).toBe(false);
+  });
+
+  it('takes complete tags as scripts, and nothing else', () => {
+    const ok = (headerScripts: string) => siteSettingsUpdateSchema.safeParse({ headerScripts }).success;
+    expect(ok('<!-- Pixel -->\n<script async src="https://x.example/a.js"></script><script>if (a < b) go("</div>")</script><meta name="v" content="1">')).toBe(true);
+    expect(ok('')).toBe(true);
+    for (const wrong of ['G-ABC123', '<script>cut off', '<div>hi</div>', '<img src=x onerror=alert(1)>']) expect(ok(wrong)).toBe(false);
+  });
+
+  it('takes only Google\'s own map for an office', () => {
+    const office = (mapEmbed: string) => siteSettingsUpdateSchema.safeParse({ offices: [{ title: 'A', address: 'B', mapEmbed, directions: '' }] }).success;
+    expect(office('https://www.google.com/maps/embed?pb=1')).toBe(true);
+    expect(office('')).toBe(true);
+    for (const wrong of ['https://evil.example/maps/embed?pb=1', 'https://www.google.com.evil.example/maps/embed?x', 'javascript:alert(1)']) expect(office(wrong)).toBe(false);
   });
 });

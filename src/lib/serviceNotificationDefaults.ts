@@ -1,9 +1,32 @@
 import { NotificationChannel } from '../modules/notifications/notificationTemplates.model';
 
 // Used only when a row is absent. Existing admin edits and inactive rows win.
+// The WHATSAPP rows of PARTNER_… show the wording submitted to AiSensy
+// (documents/whatsapp-partner-templates.md). WhatsApp sends its own approved
+// text, so changing a row here doesn't change the message.
 export const serviceNotificationDefaults: Record<string, Array<{
   channel: NotificationChannel; bodyTemplate: string; variables: string[]; subjectTemplate?: string;
 }>> = {
+  PARTNER_APPLICATION_SUBMITTED: [
+    { channel: 'WHATSAPP', bodyTemplate: 'Hello {{name}}, we have received your CityCalls partner application. Your application number is {{applicationNo}}. Please keep it safe: you can use it to check the status in the CityCalls Field app. We will message you here once our team has checked your details.', variables: ['name', 'applicationNo'] },
+    { channel: 'IN_APP', subjectTemplate: 'Application received', bodyTemplate: 'We have received your partner application {{applicationNo}}. Our team will check your details.', variables: ['applicationNo'] },
+  ],
+  PARTNER_APPLICATION_APPROVED: [
+    { channel: 'WHATSAPP', bodyTemplate: 'Hello {{name}}, your CityCalls partner application {{applicationNo}} has been approved. We are setting up your account and will message you here when you can sign in.', variables: ['name', 'applicationNo'] },
+    { channel: 'IN_APP', subjectTemplate: 'Application approved', bodyTemplate: 'Your partner application {{applicationNo}} has been approved.', variables: ['applicationNo'] },
+  ],
+  PARTNER_APPLICATION_REJECTED: [
+    { channel: 'WHATSAPP', bodyTemplate: 'Hello {{name}}, we could not approve your CityCalls partner application {{applicationNo}}. Reason: {{reason}}. You can correct this and apply again in the CityCalls Field app, or contact our office if you have a question.', variables: ['name', 'applicationNo', 'reason'] },
+    { channel: 'IN_APP', subjectTemplate: 'Application not approved', bodyTemplate: 'Your partner application {{applicationNo}} was not approved. Reason: {{reason}}.', variables: ['applicationNo', 'reason'] },
+  ],
+  PARTNER_DOCUMENTS_REQUIRED: [
+    { channel: 'WHATSAPP', bodyTemplate: 'Hello {{name}}, we need a little more to finish checking your CityCalls partner application {{applicationNo}}. Still needed: {{documents}}. Please upload it in the CityCalls Field app. For your safety, do not send documents or bank details on WhatsApp.', variables: ['name', 'applicationNo', 'documents'] },
+    { channel: 'IN_APP', subjectTemplate: 'Documents needed', bodyTemplate: 'Your partner application {{applicationNo}} still needs: {{documents}}.', variables: ['applicationNo', 'documents'] },
+  ],
+  PARTNER_ACCOUNT_ACTIVATED: [
+    { channel: 'WHATSAPP', bodyTemplate: 'Hello {{name}}, your CityCalls partner account is now active. Open the CityCalls Field app and sign in with this mobile number to see your jobs. CityCalls staff will never ask you for your login code.', variables: ['name'] },
+    { channel: 'IN_APP', subjectTemplate: 'Account active', bodyTemplate: 'Your CityCalls partner account is active. You can now receive jobs.', variables: [] },
+  ],
   JOB_REJECTED: [
     { channel: 'IN_APP', bodyTemplate: 'Job {{number}} was turned down: {{reason}}. Please reassign it.', variables: ['number', 'reason'] },
     { channel: 'PUSH', bodyTemplate: 'Job {{number}} was turned down: {{reason}}. Please reassign it.', variables: ['number', 'reason'] },

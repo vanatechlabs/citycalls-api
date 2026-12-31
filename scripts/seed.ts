@@ -122,6 +122,12 @@ const PERMISSIONS: PermissionRow[] = [
   ...allFor('ACCOUNTANT', ['reports'], ['view'], 'BRANCH'),
   ...allFor('ACCOUNTANT', ['finance'], ['export'], 'BRANCH'),
 
+  // Approving a payout, recording that it was paid and approving a changed bank
+  // account are three separate rights, held by the office only (never a vendor's
+  // login). Mirrors migrations/permissions.migrations.ts.
+  ...(['SUPER_ADMIN', 'ADMIN', 'FINANCE_EXECUTIVE', 'ACCOUNTANT'] as Role[]).flatMap((role) =>
+    allFor(role, ['vendors'], ['approvePayout', 'markPayoutPaid', 'approveBank'], 'ALL')),
+
   // Vendor Owner / Manager: manage their own vendor company's profile and
   // technician roster; view/edit the service requests assigned to their vendor,
   // plus reassign within their own team (accept/reject/reassign a technician).

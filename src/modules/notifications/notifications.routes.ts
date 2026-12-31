@@ -3,7 +3,7 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission, ScopedRequest } from '../../middleware/permission.middleware';
 import { ForbiddenError } from '../../lib/errors';
 import { validate } from '../../middleware/validate.middleware';
-import { listNotificationsQuerySchema, unreadCountQuerySchema, createPushCampaignSchema, listPushCampaignsQuerySchema, firebaseKeySchema, festivalAutopilotSchema } from './notifications.validation';
+import { listNotificationsQuerySchema, unreadCountQuerySchema, createPushCampaignSchema, listPushCampaignsQuerySchema, firebaseKeySchema, festivalAutopilotSchema, updateTemplateSchema, partnerMessageLogQuerySchema, recordIdSchema } from './notifications.validation';
 import * as ctrl from './notifications.controller';
 
 const router = Router();
@@ -25,7 +25,13 @@ router.patch('/notifications/:id/read', authMiddleware, ctrl.markReadHandler);
 
 // Admin template management — module-permission gated.
 router.get('/notification-templates', authMiddleware, requirePermission('config', 'manageSettings'), ctrl.listTemplatesHandler);
-router.patch('/notification-templates/:id', authMiddleware, requirePermission('config', 'manageSettings'), ctrl.updateTemplateHandler);
+router.patch('/notification-templates/:id', authMiddleware, requirePermission('config', 'manageSettings'), validate(updateTemplateSchema), ctrl.updateTemplateHandler);
+// WhatsApp messages about a partner's application: set up or not, the log, send again.
+router.get('/notification-templates/partner-messages', authMiddleware, requirePermission('config', 'manageSettings'), ctrl.partnerMessagesHandler);
+router.get('/notification-templates/partner-messages/log', authMiddleware, requirePermission('config', 'manageSettings'), validate(partnerMessageLogQuerySchema, 'query'), ctrl.partnerMessageLogHandler);
+router.post('/notification-templates/partner-messages/:id/send-again', authMiddleware, requirePermission('config', 'manageSettings'), validate(recordIdSchema, 'params'), ctrl.sendPartnerMessageAgainHandler);
+// Delivery reports from AiSensy. No login: every call is checked by its signature.
+router.post('/webhooks/aisensy', ctrl.aisensyWebhookHandler);
 
 // Admin push messages to the customer app, the field/vendor app, or both.
 router.get('/push-campaigns/status', authMiddleware, requirePermission('marketing', 'view'), ctrl.pushStatusHandler);

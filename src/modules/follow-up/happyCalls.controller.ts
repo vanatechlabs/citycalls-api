@@ -26,7 +26,7 @@ export async function listReopenRequestsHandler(req: ScopedRequest, res: Respons
 export async function approveReopenRequestHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     if (!req.user) throw new UnauthorizedError();
-    const result = await approveReopenRequest(paramAsString(req.params.id), req.user);
+    const result = await approveReopenRequest(paramAsString(req.params.id), req.user, req.body);
     sendSuccess(res, result, 'Reopen request approved successfully');
   } catch (err) {
     next(err);

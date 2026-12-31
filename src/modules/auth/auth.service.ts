@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { UserModel, IUser } from '../users/users.model';
 import { EmployeeModel } from '../employees/employees.model';
 import { SessionModel } from './sessions.model';
-import { OtpModel } from './otp.model';
+import { checkOtp, sendOtp } from './otp.service';
 import { PasswordResetModel } from './passwordReset.model';
 import { RolePermissionModel } from '../config/rolePermissions.model';
 import { menuGrantedPermissions } from '../../lib/menuGrants';
@@ -15,6 +15,11 @@ import { trigger } from '../../lib/notifications';
 import { claimStaffPushToken, releaseStaffPushToken, staffPushTokens, dropDeadStaffTokens } from '../../lib/staffPushTokens';
 import { isPushEnabled, sendPush } from '../../lib/pushAdapter';
 import { Persona, personaFor, asCustomer, actsAsCustomer } from '../../lib/customerPersona';
+import { findUsersByMobile, pickLogin, storedMobile } from '../users/mobile';
+import { throwVendorAppProblem, vendorAppProblem } from './vendorAppAccess';
+
+/** Which app is asking. Older apps don't say. */
+export type SignInApp = 'customer' | 'vendor';
 
 interface SessionMeta {
   device?: string;
@@ -115,12 +120,17 @@ async function issueTokens(user: IUser, meta: SessionMeta, expiresAt: Date = ref
 export function loginLookup(identifier: string): { email: string } | { mobile: string } | { username: string } {
   const value = identifier.trim();
   if (value.includes('@')) return { email: value.toLowerCase() };
-  if (/^\d+$/.test(value)) return { mobile: value };
+  if (/^\+?[\d\s()-]+$/.test(value)) return { mobile: storedMobile(value) };
   return { username: value.toLowerCase() };
 }
 
-export async function login(identifier: string, password: string, meta: SessionMeta): Promise<AuthResult> {
-  const user = await UserModel.findOne(loginLookup(identifier)).select('+passwordHash');
+export async function login(identifier: string, password: string, meta: SessionMeta, app?: SignInApp): Promise<AuthResult> {
+  const lookup = loginLookup(identifier);
+  // A mobile may be saved in an older spelling, so it is searched for differently.
+  const found = 'mobile' in lookup ? pickLogin(await findUsersByMobile(lookup.mobile), app) : null;
+  const user = 'mobile' in lookup
+    ? found && await UserModel.findById(found._id).select('+passwordHash')
+    : await UserModel.findOne(lookup).select('+passwordHash');
 
   if (!user || user.status !== 'ACTIVE') {
     throw new UnauthorizedError('Incorrect username/email/mobile or password');
@@ -130,11 +140,17 @@ export async function login(identifier: string, password: string, meta: SessionM
   if (!passwordMatches) {
     throw new UnauthorizedError('Incorrect username/email/mobile or password');
   }
+  if (app === 'vendor') await assertVendorApp(user, user.mobile);
 
   user.lastLoginAt = new Date();
   await user.save();
 
   return issueTokens(user, meta);
+}
+
+async function assertVendorApp(user: IUser | null, mobile: string): Promise<void> {
+  const problem = await vendorAppProblem(user, mobile);
+  if (problem) throwVendorAppProblem(problem);
 }
 
 export async function refresh(refreshToken: string, meta: SessionMeta): Promise<AuthResult> {
@@ -182,43 +198,24 @@ export async function hashPassword(plain: string): Promise<string> {
   return bcrypt.hash(plain, 12);
 }
 
-function generateOtp(): string {
-  return crypto.randomInt(100000, 999999).toString();
+export async function requestOtp(typedMobile: string, app?: SignInApp): Promise<void> {
+  const mobile = storedMobile(typedMobile);
+  // The Vendor app never makes accounts: say what is wrong before a code is sent.
+  if (app === 'vendor') await assertVendorApp(pickLogin(await findUsersByMobile(mobile), app), mobile);
+  await sendOtp(mobile, 'LOGIN');
 }
 
-export async function requestOtp(mobile: string): Promise<void> {
-  const otp = generateOtp();
-  const otpHash = hashToken(otp);
+export async function verifyOtp(typedMobile: string, otp: string, meta: SessionMeta, app?: SignInApp): Promise<AuthResult> {
+  const mobile = storedMobile(typedMobile);
+  const answer = await checkOtp(mobile, otp, 'LOGIN');
+  if (answer === 'EXPIRED') throw new UnauthorizedError('OTP expired or not found. Please request a new one.');
+  if (answer === 'TOO_MANY') throw new UnauthorizedError('Too many incorrect attempts. Please request a new OTP.');
+  if (answer === 'WRONG') throw new UnauthorizedError('Incorrect OTP');
 
-  await OtpModel.create({
-    mobile,
-    purpose: 'LOGIN',
-    otpHash,
-    expiresAt: new Date(Date.now() + 5 * 60 * 1000), // 5 minutes, per docs/17 §4
-  });
-  await trigger('OTP_LOGIN', { recipient: { mobile }, variables: { otp } });
-  if (env.nodeEnv !== 'production') {
-    console.log(`[dev] OTP for ${mobile}: ${otp}`);
-  }
-}
-
-export async function verifyOtp(mobile: string, otp: string, meta: SessionMeta): Promise<AuthResult> {
-  const record = await OtpModel.findOne({ mobile, purpose: 'LOGIN' }).sort({ createdAt: -1 });
-  if (!record || record.verified || record.expiresAt < new Date()) {
-    throw new UnauthorizedError('OTP expired or not found. Please request a new one.');
-  }
-  if (record.attempts >= 5) {
-    throw new UnauthorizedError('Too many incorrect attempts. Please request a new OTP.');
-  }
-  if (record.otpHash !== hashToken(otp)) {
-    record.attempts += 1;
-    await record.save();
-    throw new UnauthorizedError('Incorrect OTP');
-  }
-
-  record.verified = true;
-  await record.save();
-  let user = await UserModel.findOne({ mobile });
+  let user = pickLogin(await findUsersByMobile(mobile), app);
+  if (app === 'vendor') await assertVendorApp(user, mobile);
+  // A first booking makes the customer's account. Vendor apps from before
+  // `app` was sent also land here and are refused by the app itself.
   if (!user) {
     const placeholderPasswordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
     user = await UserModel.create({
@@ -240,8 +237,9 @@ export async function verifyOtp(mobile: string, otp: string, meta: SessionMeta):
 }
 
 export async function requestPasswordReset(identifier: string): Promise<void> {
-  const isEmail = identifier.includes('@');
-  const user = await UserModel.findOne(isEmail ? { email: identifier.toLowerCase() } : { mobile: identifier });
+  const user = identifier.includes('@')
+    ? await UserModel.findOne({ email: identifier.toLowerCase() })
+    : pickLogin(await findUsersByMobile(identifier));
   if (!user) return;
 
   const token = crypto.randomBytes(32).toString('hex');

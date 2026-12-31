@@ -1,8 +1,13 @@
 import { Schema, model, Document, Types } from 'mongoose';
+import { PartnerIdentity, partnerIdentitySchema } from '../onboarding/partnerIdentity';
+import { PartnerProfile, partnerProfileSchema } from '../onboarding/partnerProfile';
 
 // docs/09-database-architecture.md §2 "vendors" / "vendor_technicians".
 export const KYC_ITEMS = ['gst', 'pan', 'bank', 'agreement'] as const;
-export type KycItem = (typeof KYC_ITEMS)[number];
+/** Papers of the owner that not everybody has. A missing one never makes a vendor incomplete. */
+export const OPTIONAL_KYC_ITEMS = ['aadhaar', 'drivingLicence'] as const;
+export const ALL_KYC_ITEMS = [...KYC_ITEMS, ...OPTIONAL_KYC_ITEMS] as const;
+export type KycItem = (typeof ALL_KYC_ITEMS)[number];
 export const KYC_STATUSES = ['PENDING', 'VERIFIED', 'REJECTED'] as const;
 export type KycStatus = (typeof KYC_STATUSES)[number];
 export interface IKycCheck {
@@ -41,6 +46,9 @@ export interface IVendor extends Document {
   // item edited by the vendor afterwards drops back to PENDING.
   kyc?: Partial<Record<KycItem, IKycCheck>>;
   signupId?: Types.ObjectId;
+  partnerProfile?: PartnerProfile;
+  /** Papers of the company and its owner. The PAN number itself is `pan`. */
+  identity?: PartnerIdentity;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -92,8 +100,12 @@ const vendorSchema = new Schema<IVendor>(
       pan: kycCheckSchema,
       bank: kycCheckSchema,
       agreement: kycCheckSchema,
+      aadhaar: kycCheckSchema,
+      drivingLicence: kycCheckSchema,
     },
     signupId: { type: Schema.Types.ObjectId, ref: 'VendorSignup' },
+    partnerProfile: { type: partnerProfileSchema, required: false },
+    identity: { type: partnerIdentitySchema, required: false, select: false },
   },
   { timestamps: true }
 );
@@ -108,6 +120,10 @@ export interface IVendorTechnician extends Document {
   vendorId: Types.ObjectId;
   skills: string[];
   active: boolean;
+  partnerProfile?: PartnerProfile;
+  identity?: PartnerIdentity;
+  /** Portrait shown to customers. */
+  profilePhotoFileId?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -118,6 +134,9 @@ const vendorTechnicianSchema = new Schema<IVendorTechnician>(
     vendorId: { type: Schema.Types.ObjectId, ref: 'Vendor', required: true },
     skills: { type: [String], default: [] },
     active: { type: Boolean, default: true },
+    partnerProfile: { type: partnerProfileSchema, required: false },
+    identity: { type: partnerIdentitySchema, required: false, select: false },
+    profilePhotoFileId: { type: Schema.Types.ObjectId, ref: 'File' },
   },
   { timestamps: true }
 );

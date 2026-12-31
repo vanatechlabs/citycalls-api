@@ -21,7 +21,7 @@ describe('festival themes', () => {
     expect(festival('diwali', ['fireworks', 'fairyLights', 'diyas']).success).toBe(true);
     expect(festival('holi', ['gulal', 'confetti']).success).toBe(true);
     expect(festival('rakhi', ['hearts', 'sparkles']).success).toBe(true);
-    for (const base of ['janmashtami', 'ganesh', 'onam', 'navratri']) {
+    for (const base of ['janmashtami', 'ganesh', 'onam', 'navratri', 'shivratri', 'ramnavami', 'dussehra', 'karwachauth', 'chhath', 'gurunanak']) {
       expect(festival(base, ['petals', 'garland', 'balloons']).success).toBe(true);
     }
   });
@@ -32,8 +32,8 @@ describe('festival themes', () => {
     expect(festival('pongal', []).success).toBe(false);
   });
 
-  it('lists 13 festivals besides the three everyday looks', () => {
-    expect(STORE_THEME_BASES.filter((base) => !['classic', 'clappro', 'higlow'].includes(base))).toHaveLength(13);
+  it('lists 19 festivals besides the three everyday looks', () => {
+    expect(STORE_THEME_BASES.filter((base) => !['classic', 'clappro', 'higlow'].includes(base))).toHaveLength(19);
     expect(STORE_EFFECTS).toHaveLength(16);
   });
 

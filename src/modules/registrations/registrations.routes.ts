@@ -4,6 +4,7 @@ import { requirePermission, ScopedRequest } from '../../middleware/permission.mi
 import { validate } from '../../middleware/validate.middleware';
 import { publicBookingRateLimit } from '../../middleware/rateLimit.middleware';
 import { ForbiddenError } from '../../lib/errors';
+import { officeOnly } from '../customer-profiles/requestAccess';
 import * as controller from './registrations.controller';
 import {
   bulkCallOwnerSchema,
@@ -35,6 +36,7 @@ router.get(
   basePath,
   authMiddleware,
   requirePermission('customers', 'view'),
+  officeOnly,
   validate(listRegistrationsQuerySchema, 'query'),
   controller.listRegistrationsHandler
 );
@@ -51,12 +53,14 @@ router.get(
   `${basePath}/unread`,
   authMiddleware,
   requirePermission('customers', 'view'),
+  officeOnly,
   controller.getUnreadRegistrationsHandler
 );
 router.post(
   `${basePath}/view`,
   authMiddleware,
   requirePermission('customers', 'view'),
+  officeOnly,
   validate(markRegistrationsViewedSchema),
   controller.markRegistrationsViewedHandler
 );
@@ -64,12 +68,14 @@ router.post(
   `${basePath}/:id/view`,
   authMiddleware,
   requirePermission('customers', 'view'),
+  officeOnly,
   controller.markRegistrationViewedHandler
 );
 router.get(
   `${basePath}/stats`,
   authMiddleware,
   requirePermission('customers', 'view'),
+  officeOnly,
   validate(registrationStatsQuerySchema, 'query'),
   controller.getRegistrationStatsHandler
 );
@@ -77,12 +83,14 @@ router.get(
   `${basePath}/owners`,
   authMiddleware,
   requirePermission('customers', 'view'),
+  officeOnly,
   controller.listCallOwnersHandler
 );
 router.post(
   `${basePath}/bulk-transition`,
   authMiddleware,
   requirePermission('customers', 'edit'),
+  officeOnly,
   validate(bulkTransitionRegistrationsSchema),
   controller.bulkTransitionRegistrationsHandler
 );
@@ -90,6 +98,7 @@ router.post(
   `${basePath}/bulk-owner`,
   authMiddleware,
   requirePermission('customers', 'edit'),
+  officeOnly,
   validate(bulkCallOwnerSchema),
   controller.bulkCallOwnerHandler
 );
@@ -97,6 +106,7 @@ router.post(
   `${basePath}/bulk-delete`,
   authMiddleware,
   requirePermission('customers', 'edit'),
+  officeOnly,
   requireSuperAdminToDelete,
   validate(bulkDeleteRegistrationsSchema),
   controller.bulkDeleteRegistrationsHandler
@@ -105,12 +115,14 @@ router.get(
   `${basePath}/:id`,
   authMiddleware,
   requirePermission('customers', 'view'),
+  officeOnly,
   controller.getRegistrationHandler
 );
 router.post(
   basePath,
   authMiddleware,
   requirePermission('customers', 'create'),
+  officeOnly,
   validate(createRegistrationSchema),
   controller.createRegistrationHandler
 );
@@ -118,6 +130,7 @@ router.patch(
   `${basePath}/:id`,
   authMiddleware,
   requirePermission('customers', 'edit'),
+  officeOnly,
   validate(updateRegistrationSchema),
   controller.updateRegistrationHandler
 );
@@ -125,6 +138,7 @@ router.post(
   `${basePath}/:id/transition`,
   authMiddleware,
   requirePermission('customers', 'edit'),
+  officeOnly,
   validate(transitionRegistrationSchema),
   controller.transitionRegistrationHandler
 );
@@ -132,6 +146,7 @@ router.delete(
   `${basePath}/:id`,
   authMiddleware,
   requirePermission('customers', 'edit'),
+  officeOnly,
   requireSuperAdminToDelete,
   controller.deleteRegistrationHandler
 );

@@ -14,24 +14,18 @@ import { BranchModel, IBranch, SubBranchModel } from '../organization/organizati
 import { EmployeeModel } from '../employees/employees.model';
 import { TeamModel } from '../organization/organization.model';
 import { VendorModel } from '../vendors/vendors.model';
-import { NotFoundError, ConflictError, AppError, ForbiddenError } from '../../lib/errors';
+import { NotFoundError, ConflictError, AppError } from '../../lib/errors';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 import { getNextNumber } from '../../lib/numbering';
 import { assertValidTransition, getAllowedTransitions } from '../../lib/statusEngine';
 import { addBusinessMinutes } from '../../lib/businessCalendar';
-import { resolvePolicy } from '../../lib/policyResolver';
 import { logActivity } from '../../lib/auditLog';
 import { trigger } from '../../lib/notifications';
 import { notifyJobAssignee } from '../../lib/jobNotifications';
-import { isCustomerRole } from '../../lib/ownCustomerScope';
-import { saveFieldLocation } from '../vendor-app/vendorApp.service';
-import { addressPoint, distanceMeters } from '../../lib/geoDistance';
-import { emitServiceRequestStatusChanged, emitServiceRequestAssigned, emitTechnicianLocationUpdated } from '../../realtime';
+import { emitServiceRequestStatusChanged } from '../../realtime';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { DataScope } from '../users/users.types';
 import { CustomerModel, CustomerProductModel } from '../customers/customers.model';
-import { ReopenRecordModel, IReopenRecord } from '../follow-up/reopenRecords.model';
-import { UserModel } from '../users/users.model';
 import { OtpModel } from '../auth/otp.model';
 import crypto from 'crypto';
 import { UnauthorizedError } from '../../lib/errors';
@@ -39,16 +33,12 @@ import { resolveVerticalServiceIds } from '../../lib/verticals';
 import { assertSlotAvailable } from '../appointment-slots/appointmentSlots.service';
 import { env } from '../../config/env';
 import { isWhatsAppEnabled } from '../../lib/whatsappAdapter';
-import { AWAITING_ACCEPT, acceptDueFrom, recordAssigneeDecision } from '../../lib/jobAcceptance';
-
-const ASSIGNEE_TYPE_TO_STATUS: Record<AssigneeType, ServiceRequestStatus> = {
-  BRANCH: 'ASSIGNED_TO_BRANCH',
-  SUB_BRANCH: 'ASSIGNED_TO_SUB_BRANCH',
-  TEAM: 'ASSIGNED_TO_TEAM',
-  EMPLOYEE: 'ASSIGNED_TO_EMPLOYEE',
-  VENDOR: 'ASSIGNED_TO_VENDOR',
-  OUTSOURCED_PARTNER: 'OUTSOURCED',
-};
+import { AWAITING_ACCEPT } from '../dispatch/acceptWindow';
+import { afterStatusChange, applyStatus, backInQueue, ChangeSource, logSystemStep, sourceOf } from './jobLifecycle';
+import { isFreeRepeatVisit } from '../finance/freeVisit';
+import { visitWindow } from '../dispatch/visitWindow';
+import { statusAfterMove } from './officeRules';
+import { AssignInput, assignJob, DispatchLocation } from '../dispatch/dispatch.service';
 
 const TERMINAL_ROLES_WITH_BYPASS = ['SUPER_ADMIN', 'ADMIN'];
 
@@ -161,7 +151,7 @@ export async function listServiceRequests(params: ListParams, scope: DataScope, 
 // the model each refers to depends entirely on assigneeType, so there's no
 // single populate() that covers all six ASSIGNEE_TYPES. Batches by type
 // (one findMany per type present) rather than one query per row.
-async function resolveAssigneeNames(
+export async function resolveAssigneeNames(
   entries: { assigneeType: AssigneeType; assigneeId: Types.ObjectId }[]
 ): Promise<Map<string, string>> {
   const idsByType = new Map<AssigneeType, Set<string>>();
@@ -344,7 +334,7 @@ export async function quoteBooking(serviceId: string, data: BookingPriceInput, r
   return { service, branch, bookingPrice };
 }
 
-export type BookingInput = Record<string, unknown> & { addressSnapshot: { pinCode: string; state?: string } };
+export type BookingInput = Record<string, unknown> & { addressSnapshot: { pinCode: string; state?: string; country?: string } };
 
 /**
  * Everything a booking must pass before money or a job is created: live
@@ -365,6 +355,18 @@ export async function prepareBooking(data: BookingInput, lockedPrice?: BookingPr
   }
   if (Boolean(input.scheduledDate) !== Boolean(input.scheduledSlot)) throw new ConflictError('Choose both date and time slot', 'SCHEDULE_REQUIRED');
   return { ...quoted, bookingPrice, data: input };
+}
+
+/**
+ * How sure we are of the map pin. Older apps send only the pin itself, which
+ * the customer placed; a PIN code centre is never more than a rough idea.
+ */
+function describePlace<T extends BookingInput['addressSnapshot']>(address: T): T {
+  const { geo, geoSource, geoAccuracy, ...rest } = address as T & Partial<IServiceRequest['addressSnapshot']>;
+  if (!geo) return { ...rest, ...(geoSource ? { geoSource } : {}) } as T;
+  const source = geoSource && geoSource !== 'NONE' ? geoSource : 'MAP_PIN';
+  const accuracy = source === 'PINCODE' ? 'APPROXIMATE' : geoAccuracy ?? (source === 'GEOCODED' ? 'APPROXIMATE' : 'EXACT');
+  return { ...rest, geo, geoSource: source, geoAccuracy: accuracy } as unknown as T;
 }
 
 export interface CreateBookingOptions {
@@ -400,6 +402,7 @@ export async function createServiceRequest(rawData: BookingInput, actor: AccessT
     ? addBusinessMinutes(new Date(), service?.slaMinutes ?? 1440, branch)
     : addBusinessMinutes(new Date(), service?.slaMinutes ?? 1440, null);
 
+  const window = await visitWindow(data.scheduledDate as Date | undefined, data.scheduledSlot as string | undefined);
   const session = await mongoose.startSession();
   let sr!: InstanceType<typeof ServiceRequestModel>;
   let created = false;
@@ -415,6 +418,8 @@ export async function createServiceRequest(rawData: BookingInput, actor: AccessT
   if (branch && data.scheduledDate && data.scheduledSlot) await assertSlotAvailable(branch._id.toString(), data.scheduledDate as Date, data.scheduledSlot as string, undefined, session);
   [sr] = await ServiceRequestModel.create([{
     ...data,
+    ...window,
+    addressSnapshot: describePlace(data.addressSnapshot),
     bookingAttemptId: attempt?.bookingAttemptId,
     bookingPrice,
     number,
@@ -433,6 +438,7 @@ export async function createServiceRequest(rawData: BookingInput, actor: AccessT
   } finally { await session.endSession(); }
   if (!created) return sr;
 
+  await backInQueue(sr.id, 'NEW');
   const followUps = await Promise.allSettled([logActivity({
     entityType: 'SERVICE_REQUEST',
     entityId: sr._id.toString(),
@@ -440,6 +446,7 @@ export async function createServiceRequest(rawData: BookingInput, actor: AccessT
     action: 'CREATED',
     module: 'service-requests',
     reason: branch ? 'Request received and routed to service branch' : 'Request received; branch assignment pending',
+    sourceApp: sourceOf(actor.role),
   }), trigger('SERVICE_REQUEST_CREATED', {
     recipient: { customerId: data.customerId as string },
     variables: { serviceRequestId: sr._id.toString(), number, serviceName: service.name, symptoms: sr.symptoms, notes: sr.notes, scheduledDate: sr.scheduledDate?.toISOString(), scheduledSlot: sr.scheduledSlot },
@@ -476,6 +483,12 @@ interface StatusChangeMeta {
    * the status matrix; the actor's role is not checked.
    */
   system?: boolean;
+  /**
+   * The office doing a field step for the technician (officeStatus.service.ts
+   * checks who may). The matrix still applies, only not its list of field roles.
+   */
+  office?: boolean;
+  source?: ChangeSource;
 }
 function assertNotBeforeScheduledDate(sr: Pick<IServiceRequest, 'scheduledDate' | 'number'>, toStatus: ServiceRequestStatus, actorRole: string): void {
   if (toStatus !== 'TECHNICIAN_EN_ROUTE') return;
@@ -495,65 +508,57 @@ function assertNotBeforeScheduledDate(sr: Pick<IServiceRequest, 'scheduledDate' 
   }
 }
 
+const NEEDS_A_PERSON: ServiceRequestStatus[] = ['ASSIGNED_TO_TEAM', 'ASSIGNED_TO_EMPLOYEE', 'ASSIGNED_TO_VENDOR', 'OUTSOURCED'];
+
 export async function updateStatus(id: string, toStatus: ServiceRequestStatus, actor: AccessTokenPayload, meta: StatusChangeMeta = {}, session?: ClientSession) {
   const sr = await ServiceRequestModel.findById(id).session(session ?? null);
   if (!sr) throw new NotFoundError('Service request not found');
+  // These say who has the job, so they only come with a person: dispatch.service.ts.
+  if (NEEDS_A_PERSON.includes(toStatus)) throw new ConflictError('Use Assign and choose who gets the job', 'ASSIGNEE_REQUIRED');
 
-  if (!(sr.status === 'TECHNICIAN_ARRIVED' && toStatus === 'WORK_STARTED' && sr.bookingPrice && sr.bookingPrice.mode !== 'ESTIMATE' && ['EMPLOYEE', 'TECHNICIAN', 'VENDOR_TECHNICIAN', 'ADMIN', 'SUPER_ADMIN'].includes(actor.role))) assertValidTransition('SERVICE_REQUEST', sr.status, toStatus, actor.role, { system: meta.system });
+  const agreedPrice = !!sr.bookingPrice && sr.bookingPrice.mode !== 'ESTIMATE';
+  // A price agreed while booking needs no inspection and estimate first.
+  const startsDirectly = sr.status === 'TECHNICIAN_ARRIVED' && toStatus === 'WORK_STARTED' && agreedPrice
+    && (meta.office || ['EMPLOYEE', 'TECHNICIAN', 'VENDOR_TECHNICIAN', 'ADMIN', 'SUPER_ADMIN'].includes(actor.role));
+  // Follows the invoice (checked below): whoever was allowed to record the money, an admin or
+  // the payment gateway, must not be stopped here, with the customer's money already taken.
+  const followsInvoice = toStatus === 'PAID' || toStatus === 'PARTIALLY_PAID';
+  if (!startsDirectly) assertValidTransition('SERVICE_REQUEST', sr.status, toStatus, actor.role, { system: meta.system || meta.office || followsInvoice });
   assertNotBeforeScheduledDate(sr, toStatus, actor.role);
 
-  if (toStatus === 'PAID' || toStatus === 'PARTIALLY_PAID') {
+  if (followsInvoice) {
     const invoice = await InvoiceModel.findOne({ serviceRequestId: id, status: toStatus }).session(session ?? null);
     if (!invoice || invoice.amountPaid <= 0) throw new ConflictError('Record a verified collection before marking the job paid', 'PAYMENT_REQUIRED');
   }
-  if (toStatus === 'WORK_STARTED' && (!sr.bookingPrice || sr.bookingPrice.mode === 'ESTIMATE')) {
+  if (toStatus === 'WORK_STARTED' && !agreedPrice && !isFreeRepeatVisit(sr)) {
     const approved = await EstimateModel.exists({ serviceRequestId: id, status: { $in: ['APPROVED', 'CONVERTED'] } }).session(session ?? null);
     if (!approved) throw new ConflictError('The customer must approve the repair estimate before work starts', 'ESTIMATE_APPROVAL_REQUIRED');
   }
   if (toStatus === 'SERVICE_COMPLETED') {
-    const visit = await ServiceVisitModel.findOne({ serviceRequestId: id, completedAt: { $exists: true }, 'completionProof.type': { $in: ['OTP', 'SIGNATURE'] } }).session(session ?? null);
-    if (!visit) throw new ConflictError('Customer completion proof is required', 'COMPLETION_PROOF_REQUIRED');
-    const service = await ServiceModel.findById(sr.serviceId);
-    const visits = await ServiceVisitModel.find({ serviceRequestId: id }).session(session ?? null);
-    const completedChecks = new Set(visits.flatMap(v => v.checklist ?? []));
-    if (service?.mandatoryChecklist.some(item => !completedChecks.has(item))) throw new ConflictError('Complete the required checklist first', 'CHECKLIST_REQUIRED');
-    if (visits.reduce((n, v) => n + v.beforeImages.length, 0) < (service?.requiredImages?.before ?? 0) || visits.reduce((n, v) => n + v.afterImages.length, 0) < (service?.requiredImages?.after ?? 0)) throw new ConflictError('Required service photos are missing', 'PHOTOS_REQUIRED');
+    await assertWorkProven(sr, session);
   }
   const fromStatus = sr.status;
-  sr.status = toStatus;
+  const { closeReason } = applyStatus(sr, toStatus, actor.role);
   if ((AWAITING_ACCEPT as readonly string[]).includes(fromStatus)) sr.acceptDueAt = undefined;
-  if (toStatus === 'SERVICE_COMPLETED') sr.completedAt = new Date();
-  if (toStatus === 'CLOSED') sr.closedAt = new Date();
   await sr.save({ session });
+  if (closeReason) await logSystemStep(id, toStatus, 'CLOSED', closeReason, session);
+  // Inside a transaction the caller does the rest once it is committed.
   if (session) return sr;
 
-  await logActivity({
-    entityType: 'SERVICE_REQUEST',
-    entityId: id,
-    user: actor,
-    action: 'STATUS_CHANGED',
-    module: 'service-requests',
-    oldValue: { status: fromStatus },
-    // `system` marks automatic steps (estimate sync), whose note is for staff.
-    newValue: { status: toStatus, ...(meta.system ? { system: true } : {}) },
-    reason: meta.reason,
-  });
-  await recordAssigneeDecision(id, fromStatus, toStatus, actor, meta.reason);
-
-  emitServiceRequestStatusChanged(id, { serviceRequestId: id, fromStatus, toStatus });
-  if (!meta.quiet) {
-    // Customer message goes out after the reply (trigger never throws here),
-    // so the technician's button doesn't wait on WhatsApp/SMS/email.
-    void trigger(`SERVICE_REQUEST_${toStatus}`, {
-      recipient: { customerId: sr.customerId.toString() },
-      variables: { serviceRequestId: id, number: sr.number, status: toStatus },
-    });
-  }
-  if (fromStatus === 'CUSTOMER_CONFIRMATION_PENDING' && isCustomerRole(actor.role)) {
-    void notifyJobAssignee(id, 'JOB_CUSTOMER_CONFIRMED');
-  }
-
+  await afterStatusChange({ serviceRequestId: id, from: fromStatus, to: toStatus, actor, reason: meta.reason, source: meta.source, system: meta.system, quiet: meta.quiet });
   return sr;
+}
+
+/** SERVICE_COMPLETED needs the customer's OTP or signature with checklist and photos, or the office's own confirmation. */
+async function assertWorkProven(sr: IServiceRequest, session?: ClientSession) {
+  const visits = await ServiceVisitModel.find({ serviceRequestId: sr._id }).session(session ?? null);
+  const proofs = visits.filter((v) => v.completedAt && v.completionProof).map((v) => v.completionProof!.type);
+  if (proofs.includes('OFFICE_CONFIRMED')) return;
+  if (!proofs.some((type) => type === 'OTP' || type === 'SIGNATURE')) throw new ConflictError('Customer completion proof is required', 'COMPLETION_PROOF_REQUIRED');
+  const service = await ServiceModel.findById(sr.serviceId);
+  const completedChecks = new Set(visits.flatMap(v => v.checklist ?? []));
+  if (service?.mandatoryChecklist.some(item => !completedChecks.has(item))) throw new ConflictError('Complete the required checklist first', 'CHECKLIST_REQUIRED');
+  if (visits.reduce((n, v) => n + v.beforeImages.length, 0) < (service?.requiredImages?.before ?? 0) || visits.reduce((n, v) => n + v.afterImages.length, 0) < (service?.requiredImages?.after ?? 0)) throw new ConflictError('Required service photos are missing', 'PHOTOS_REQUIRED');
 }
 
 export function allowedNextStatuses(currentStatus: ServiceRequestStatus): string[] {
@@ -566,23 +571,21 @@ interface RescheduleInput {
   reason?: string;
 }
 
-// Distinct from updateStatus because this is the one status change that also
-// needs to persist new appointment fields, not just flip the status enum —
-// scripts/seed.ts only grants CUSTOMER_ROLES the APPOINTMENT_SCHEDULED ->
-// RESCHEDULED transition, so this is unreachable from any other status by a
-// customer (assertValidTransition still enforces that here).
+// Distinct from updateStatus because it also stores the new day and time. When
+// the office moves a visit nobody has set off for, only the time changes
+// (officeRules.ts); everybody else follows the status matrix.
 export async function rescheduleServiceRequest(id: string, input: RescheduleInput, actor: AccessTokenPayload) {
   const sr = await ServiceRequestModel.findById(id).select('+gateAccess +gateArrival');
   if (!sr) throw new NotFoundError('Service request not found');
 
-  assertValidTransition('SERVICE_REQUEST', sr.status, 'RESCHEDULED', actor.role);
-
-
-
   const fromStatus = sr.status;
-  sr.status = 'RESCHEDULED';
+  const toStatus = statusAfterMove(fromStatus, actor.role);
+  sr.status = toStatus;
+  const before = { scheduledDate: sr.scheduledDate, scheduledSlot: sr.scheduledSlot };
   sr.scheduledDate = input.scheduledDate;
   sr.scheduledSlot = input.scheduledSlot;
+  const { slotStartAt, slotEndAt } = await visitWindow(input.scheduledDate, input.scheduledSlot);
+  sr.set({ slotStartAt, slotEndAt, enRouteAt: undefined, arrivedAt: undefined });
   sr.set('gateAccess', undefined);
   sr.set('gateArrival', undefined);
   const session = await mongoose.startSession();
@@ -595,14 +598,15 @@ export async function rescheduleServiceRequest(id: string, input: RescheduleInpu
     entityType: 'SERVICE_REQUEST',
     entityId: id,
     user: actor,
-    action: 'STATUS_CHANGED',
+    action: toStatus === fromStatus ? 'VISIT_MOVED' : 'STATUS_CHANGED',
     module: 'service-requests',
-    oldValue: { status: fromStatus },
-    newValue: { status: 'RESCHEDULED', scheduledDate: input.scheduledDate, scheduledSlot: input.scheduledSlot },
+    oldValue: { status: fromStatus, ...before },
+    newValue: { ...(toStatus === fromStatus ? {} : { status: toStatus }), scheduledDate: input.scheduledDate, scheduledSlot: input.scheduledSlot },
     reason: input.reason,
+    sourceApp: sourceOf(actor.role),
   });
 
-  emitServiceRequestStatusChanged(id, { serviceRequestId: id, fromStatus, toStatus: 'RESCHEDULED' });
+  emitServiceRequestStatusChanged(id, { serviceRequestId: id, fromStatus, toStatus });
   // Customer message goes out after the reply (trigger never throws here),
   // so the technician's button doesn't wait on WhatsApp/SMS/email.
   void trigger('SERVICE_REQUEST_RESCHEDULED', {
@@ -617,219 +621,23 @@ export async function rescheduleServiceRequest(id: string, input: RescheduleInpu
   return sr;
 }
 
-interface AssignInput {
-  assigneeType: AssigneeType;
-  assigneeId: string;
-  method: 'MANUAL' | 'RULE_ENGINE' | 'BYPASS';
-  reason?: string;
-}
-
-// Enforces the bypass rule from docs/05-user-roles-and-permissions.md §6: only
-// Super Admin/Admin may assign outside their own branch; everyone else is
-// confined to the Service Request's own branch.
-async function assertAssignmentInScope(sr: Pick<IServiceRequest, 'branchId'>, input: AssignInput, actor: AccessTokenPayload): Promise<void> {
-  if (TERMINAL_ROLES_WITH_BYPASS.includes(actor.role)) return;
-
-  if (input.assigneeType === 'EMPLOYEE') {
-    const employee = await EmployeeModel.findById(input.assigneeId);
-    if (!employee || employee.branchId.toString() !== actor.branchId) {
-      throw new AppError(403, 'You can only assign to employees within your own branch', [
-        { field: 'assigneeId', code: 'ASSIGNMENT_OUT_OF_SCOPE', message: 'Employee is outside your branch' },
-      ]);
-    }
-  } else if (input.assigneeType === 'TEAM') {
-    const team = await TeamModel.findById(input.assigneeId);
-    if (!team || team.branchId.toString() !== actor.branchId) {
-      throw new AppError(403, 'You can only assign to teams within your own branch', [
-        { field: 'assigneeId', code: 'ASSIGNMENT_OUT_OF_SCOPE', message: 'Team is outside your branch' },
-      ]);
-    }
-  } else if (sr.branchId && sr.branchId.toString() !== actor.branchId) {
-    throw new AppError(403, 'You can only assign Service Requests within your own branch', [
-      { field: 'general', code: 'ASSIGNMENT_OUT_OF_SCOPE', message: 'Service Request is outside your branch' },
-    ]);
-  }
-}
-
-interface DispatchLocation {
-  branchId: string;
-  subBranchId?: string;
-}
-
-async function validateDispatch(sr: IServiceRequest, input: AssignInput, location: DispatchLocation, actor: AccessTokenPayload) {
-  const { branchId, subBranchId } = location;
-  if ((sr.branchId && sr.branchId.toString() !== branchId)
-    || (!TERMINAL_ROLES_WITH_BYPASS.includes(actor.role) && branchId !== actor.branchId)) {
-    throw new ForbiddenError('Choose a branch within your dispatch scope');
-  }
-  if (!await BranchModel.exists({ _id: branchId, active: true })) throw new NotFoundError('Active branch not found');
-  if (subBranchId && !await SubBranchModel.exists({ _id: subBranchId, branchId, active: true })) {
-    throw new ConflictError('Choose an active sub-branch within the branch');
-  }
-  if (input.assigneeType === 'EMPLOYEE') {
-    const employee = await EmployeeModel.exists({
-      _id: input.assigneeId, branchId, active: true, ...(subBranchId ? { subBranchId } : {}),
-    });
-    if (!employee) throw new ConflictError('Choose an active employee in the selected branch');
-  } else if (input.assigneeType === 'TEAM') {
-    const team = await TeamModel.findOne({
-      _id: input.assigneeId, branchId, active: true, ...(subBranchId ? { subBranchId } : {}),
-    }).select('subBranchId');
-    if (!team) throw new ConflictError('Choose an active team in the selected branch');
-    location.subBranchId = team.subBranchId?.toString();
-  } else if (!await VendorModel.exists({ _id: input.assigneeId, active: true, blacklisted: { $ne: true } })) {
-    throw new ConflictError('Choose an active vendor');
-  }
-
-  const target = ASSIGNEE_TYPE_TO_STATUS[input.assigneeType];
-  let current = sr.status;
-  if (current === 'NEW' || current === 'NEEDS_MANUAL_BRANCH_ASSIGNMENT') {
-    assertValidTransition('SERVICE_REQUEST', current, 'ASSIGNED_TO_BRANCH', actor.role);
-    current = 'ASSIGNED_TO_BRANCH';
-  } else if (!getAllowedTransitions('SERVICE_REQUEST', current).includes(target) || current === target) {
-    assertValidTransition('SERVICE_REQUEST', current, 'REASSIGNMENT_REQUIRED', actor.role);
-    current = 'REASSIGNMENT_REQUIRED';
-  }
-  if (subBranchId && current !== 'ASSIGNED_TO_SUB_BRANCH') {
-    assertValidTransition('SERVICE_REQUEST', current, 'ASSIGNED_TO_SUB_BRANCH', actor.role);
-    current = 'ASSIGNED_TO_SUB_BRANCH';
-  }
-  assertValidTransition('SERVICE_REQUEST', current, target, actor.role);
-}
-
+/**
+ * Assigning lives in modules/dispatch, where the one set of rules is. With a
+ * branch given (the Dispatch Board) the job may also be taken from whoever has it.
+ */
 export async function assignServiceRequest(id: string, input: AssignInput, actor: AccessTokenPayload, dispatch?: DispatchLocation) {
-  const sr = await ServiceRequestModel.findById(id).select('+gateAccess +gateArrival');
-  if (!sr) throw new NotFoundError('Service request not found');
-
-  await assertAssignmentInScope(sr, input, actor);
-
-  const toStatus = ASSIGNEE_TYPE_TO_STATUS[input.assigneeType];
-  if (dispatch) await validateDispatch(sr, input, dispatch, actor);
-  else assertValidTransition('SERVICE_REQUEST', sr.status, toStatus, actor.role);
-
-  const fromAssigneeType = sr.assigneeType;
-  const fromAssigneeId = sr.assigneeId;
-
-  sr.vendorTechnicianUserId = undefined;
-  sr.set('gateAccess', undefined);
-  sr.set('gateArrival', undefined);
-  sr.assigneeType = input.assigneeType;
-  sr.assigneeId = input.assigneeId as never;
-  sr.status = toStatus;
-  const acceptDueAt = (AWAITING_ACCEPT as readonly string[]).includes(toStatus) ? acceptDueFrom() : undefined;
-  sr.acceptDueAt = acceptDueAt;
-  const history = {
-    serviceRequestId: id,
-    fromAssigneeType,
-    fromAssigneeId,
-    toAssigneeType: input.assigneeType,
-    toAssigneeId: input.assigneeId,
-    action: fromAssigneeType ? 'REASSIGNED' : 'ASSIGNED',
-    reason: input.reason,
-    actorId: actor.sub,
-    actorRole: actor.role,
-    method: input.method,
-  };
-  if (dispatch) {
-    const session = await mongoose.startSession();
-    try {
-      await session.withTransaction(async () => {
-        if (!sr.branchId && sr.scheduledDate && sr.scheduledSlot) {
-          await assertSlotAvailable(dispatch.branchId, sr.scheduledDate, sr.scheduledSlot, sr.id, session);
-        }
-        const result = await ServiceRequestModel.updateOne(
-          { _id: id, updatedAt: sr.updatedAt },
-          {
-            $set: {
-              branchId: dispatch.branchId, assigneeType: input.assigneeType,
-              assigneeId: input.assigneeId, status: toStatus,
-              ...(dispatch.subBranchId ? { subBranchId: dispatch.subBranchId } : {}),
-              ...(acceptDueAt ? { acceptDueAt } : {}),
-            },
-            // A new assignee: any "please take this job back" from the old one is settled.
-            $unset: { vendorTechnicianUserId: 1, gateAccess: 1, gateArrival: 1, quitRequest: 1, ...(!dispatch.subBranchId ? { subBranchId: 1 } : {}), ...(!acceptDueAt ? { acceptDueAt: 1 } : {}) },
-          },
-          { session },
-        );
-        if (!result.matchedCount) throw new ConflictError('Assignment changed. Refresh and try again');
-        await AssignmentHistoryModel.create([history], { session });
-      });
-    } finally { await session.endSession(); }
-  } else {
-    await sr.save();
-    await AssignmentHistoryModel.create(history);
-  }
-
-  emitServiceRequestAssigned(id, { serviceRequestId: id, assigneeType: input.assigneeType, assigneeId: input.assigneeId });
-  // The customer hears once a real person (technician or partner) has it.
-  if (input.assigneeType === 'EMPLOYEE' || input.assigneeType === 'VENDOR') {
-    void trigger('SERVICE_REQUEST_TECHNICIAN_ASSIGNED', {
-      recipient: { customerId: sr.customerId.toString() },
-      variables: { serviceRequestId: id, number: sr.number },
-    });
-  }
-  // A TEAM job is a pool: its employee members, its lead and the owners/
-  // managers of its partner vendors all hear about it, on Push + In-app.
-  // (VENDOR assignees are told once, below — this used to notify them twice.)
-  if (input.assigneeType === 'TEAM') {
-    const team = await TeamModel.findById(input.assigneeId).select('memberIds leadId vendorIds').lean();
-    const recipients = team ? await UserModel.find({
-      status: 'ACTIVE',
-      $or: [
-        { _id: { $in: [...team.memberIds, ...(team.leadId ? [team.leadId] : [])] } },
-        { teamId: team._id },
-        ...((team.vendorIds ?? []).length ? [{ vendorId: { $in: team.vendorIds }, role: { $in: ['VENDOR_OWNER', 'VENDOR_MANAGER'] } }] : []),
-      ],
-    }).select('_id').lean() : [];
-    for (const recipient of recipients) {
-      await trigger('SERVICE_REQUEST_ASSIGNED', { recipient: { userId: recipient._id.toString() }, variables: { serviceRequestId: id }, channels: ['PUSH', 'IN_APP'] });
-    }
-  }
-
-
-  // EMPLOYEE assignees resolve to one User (via Employee.userId). VENDOR
-  // assignees are a company: every active vendor-staff user sees the job in
-  // the vendor app, so all of them are told — on Push + In-app only, so a
-  // big vendor doesn't cost an SMS/WhatsApp per technician. BRANCH/SUB_BRANCH/
-  // TEAM/OUTSOURCED_PARTNER assignees still get no direct notification (who
-  // to notify there is an open design question).
-  if (input.assigneeType === 'EMPLOYEE') {
-    const employee = await EmployeeModel.findById(input.assigneeId);
-    if (employee) {
-      await trigger('SERVICE_REQUEST_ASSIGNED', {
-        recipient: { userId: employee.userId.toString() },
-        variables: { serviceRequestId: id },
-      });
-    }
-  } else if (input.assigneeType === 'VENDOR') {
-    const vendorUsers = await UserModel.find({
-      vendorId: input.assigneeId,
-      status: 'ACTIVE',
-      role: { $in: ['VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_TECHNICIAN'] },
-    })
-      .select('_id')
-      .lean();
-    for (const u of vendorUsers) {
-      await trigger('SERVICE_REQUEST_ASSIGNED', {
-        recipient: { userId: u._id.toString() },
-        variables: { serviceRequestId: id },
-        channels: ['PUSH', 'IN_APP'],
-      });
-    }
-  }
-
-  return dispatch ? ServiceRequestModel.findById(id).orFail() : sr;
+  return assignJob(id, input, actor, dispatch, { takeBack: !!dispatch });
 }
 
-export async function cancelServiceRequest(id: string, reason: string, actor: AccessTokenPayload, options: { notifyCustomer?: boolean } = {}) {
+export async function cancelServiceRequest(id: string, reason: string, actor: AccessTokenPayload, options: { notifyCustomer?: boolean; cancelledBy?: IServiceRequest['cancelledBy'] } = {}) {
   const sr = await ServiceRequestModel.findById(id).select('+gateAccess +gateArrival');
   if (!sr) throw new NotFoundError('Service request not found');
 
   assertValidTransition('SERVICE_REQUEST', sr.status, 'CANCELLED', actor.role);
 
   const fromStatus = sr.status;
-  sr.status = 'CANCELLED';
-  sr.cancelledAt = new Date();
+  if (options.cancelledBy) sr.cancelledBy = options.cancelledBy;
+  applyStatus(sr, 'CANCELLED', actor.role);
   sr.cancelReason = reason;
   sr.set('gateAccess', undefined);
   sr.set('gateArrival', undefined);
@@ -843,6 +651,7 @@ export async function cancelServiceRequest(id: string, reason: string, actor: Ac
     action: 'CANCELLED',
     module: 'service-requests',
     reason,
+    sourceApp: sourceOf(actor.role),
   });
 
   emitServiceRequestStatusChanged(id, { serviceRequestId: id, fromStatus, toStatus: 'CANCELLED' });
@@ -858,291 +667,7 @@ export async function cancelServiceRequest(id: string, reason: string, actor: Ac
   return sr;
 }
 
-// Basic reopen per docs/06-complete-workflow-document.md Stage 11 — checks
-// eligibility against the resolved policy and links the new request back to the
-// original. Traces back to the ROOT of the reopen chain (a request reopened
-// twice counts as reopenCount 2 against the very first original, not just its
-// immediate parent) so recurring-issue reporting is accurate across multiple
-// reopens of the same underlying case.
-async function findRootServiceRequestId(sr: { isReopen: boolean; originalServiceRequestId?: unknown }): Promise<string> {
-  let current = sr;
-  let currentId = (current as { _id?: unknown })._id;
-  while (current.isReopen && current.originalServiceRequestId) {
-    const parent = await ServiceRequestModel.findById(current.originalServiceRequestId);
-    if (!parent) break;
-    currentId = parent._id;
-    current = parent;
-  }
-  return (currentId as { toString(): string }).toString();
-}
-
-// Shared by both the direct-staff path (reopenServiceRequest) and the
-// approval path (approveReopenRequest) — everything from computing policy
-// eligibility through actually flipping the original SR to REOPENED and
-// spawning the linked new one. `existingRecord` is passed by the approval
-// path (a PENDING ReopenRecord to fill in and flip to APPROVED); direct
-// staff reopens create a fresh already-APPROVED record instead.
-async function applyReopen(
-  original: InstanceType<typeof ServiceRequestModel>,
-  reason: string,
-  actor: AccessTokenPayload,
-  existingRecord?: InstanceType<typeof ReopenRecordModel>
-) {
-  const policy = await resolvePolicy('REOPEN', {
-    customerId: original.customerId.toString(),
-    serviceId: original.serviceId.toString(),
-    branchId: original.branchId?.toString(),
-  });
-  const windowDays = (policy.windowDays as number) ?? 90;
-  const referenceDate = original.completedAt ?? original.closedAt ?? original.updatedAt;
-  const withinWindow = referenceDate ? Date.now() - referenceDate.getTime() <= windowDays * 86_400_000 : false;
-
-  // Warranty applicability — in-warranty reopens typically waive the visiting
-  // charge (docs/06-complete-workflow-document.md Stage 11), checked against
-  // the linked appliance's warrantyExpiresAt, not just the reopen window itself.
-  let warrantyApplied = false;
-  if (original.customerProductId) {
-    const product = await CustomerProductModel.findById(original.customerProductId);
-    warrantyApplied = !!product?.warrantyExpiresAt && product.warrantyExpiresAt.getTime() > Date.now();
-  }
-
-  const rootId = await findRootServiceRequestId(original);
-  const reopenCount = existingRecord ? existingRecord.reopenCount : (await ReopenRecordModel.countDocuments({ originalServiceRequestId: rootId })) + 1;
-
-  original.status = 'REOPENED';
-  await original.save();
-
-  const number = await getNextNumber('SERVICE_REQUEST', original.branchId?.toString());
-  const newSr = await ServiceRequestModel.create({
-    number,
-    customerId: original.customerId,
-    customerProductId: original.customerProductId,
-    addressSnapshot: original.addressSnapshot,
-    serviceId: original.serviceId,
-    branchId: original.branchId,
-    subBranchId: original.subBranchId,
-    // Default policy: route back to the original assignee first.
-    assigneeType: original.assigneeType,
-    assigneeId: original.assigneeId,
-    status: original.assigneeType ? ASSIGNEE_TYPE_TO_STATUS[original.assigneeType] : 'NEEDS_MANUAL_BRANCH_ASSIGNMENT',
-    priority: original.priority,
-    source: 'REOPEN',
-    symptoms: original.symptoms,
-    isReopen: true,
-    originalServiceRequestId: original._id,
-    createdBy: actor.sub,
-  });
-
-  let reopenRecord: InstanceType<typeof ReopenRecordModel>;
-  if (existingRecord) {
-    existingRecord.newServiceRequestId = newSr._id;
-    existingRecord.withinPolicyWindow = withinWindow;
-    existingRecord.warrantyApplied = warrantyApplied;
-    existingRecord.status = 'APPROVED';
-    existingRecord.reviewedBy = actor.sub as never;
-    existingRecord.reviewedAt = new Date();
-    await existingRecord.save();
-    reopenRecord = existingRecord;
-  } else {
-    reopenRecord = await ReopenRecordModel.create({
-      originalServiceRequestId: rootId,
-      requestedServiceRequestId: original._id,
-      newServiceRequestId: newSr._id,
-      reason,
-      reopenedBy: actor.sub,
-      withinPolicyWindow: withinWindow,
-      warrantyApplied,
-      reopenCount,
-      status: 'APPROVED',
-      reviewedBy: actor.sub as never,
-      reviewedAt: new Date(),
-    });
-  }
-
-  await logActivity({
-    entityType: 'SERVICE_REQUEST',
-    entityId: original._id.toString(),
-    user: actor,
-    action: 'REOPENED',
-    module: 'service-requests',
-    reason,
-    newValue: { newServiceRequestId: newSr._id, withinPolicyWindow: withinWindow, windowDays, reopenCount, warrantyApplied },
-  });
-
-  // Same EMPLOYEE-only resolution caveat as assignServiceRequest() above.
-  if (original.assigneeType === 'EMPLOYEE' && original.assigneeId) {
-    const employee = await EmployeeModel.findById(original.assigneeId);
-    if (employee) {
-      await trigger('COMPLAINT_REOPENED', {
-        recipient: { userId: employee.userId.toString() },
-        variables: { originalServiceRequestId: original._id.toString(), newServiceRequestId: newSr._id.toString() },
-      });
-    }
-  }
-
-  // Recurring-issue signal: flag for management attention rather than block
-  // the reopen — per docs/06 Stage 11, a high reopen count on the same
-  // product/customer indicates an unresolved underlying defect worth escalating.
-  if (reopenCount >= 3) {
-    newSr.isEscalated = true;
-    newSr.escalationReason = `Recurring issue: reopened ${reopenCount} times`;
-    await newSr.save();
-  }
-
-  return { newServiceRequest: newSr, reopenRecord, withinPolicyWindow: withinWindow, warrantyApplied, reopenCount, windowDays };
-}
-
-// Staff-initiated (CALL_EXECUTIVE/ADMIN/SUPER_ADMIN) — applies immediately,
-// no separate review step, since staff are already exercising judgment in
-// real time (e.g. on a call with the customer). See requestReopen for the
-// CUSTOMER-initiated path, which needs CS/Happy-Call sign-off instead.
-export async function reopenServiceRequest(id: string, reason: string, actor: AccessTokenPayload) {
-  const original = await ServiceRequestModel.findById(id);
-  if (!original) throw new NotFoundError('Service request not found');
-  if (!['CLOSED', 'PAID'].includes(original.status)) {
-    throw new ConflictError('Only a closed or paid service request can be reopened', 'REOPEN_NOT_ALLOWED');
-  }
-
-  // The original transitions to the terminal REOPENED status (not left dangling
-  // at CLOSED) — REOPENED is defined as "terminal-of-original, spawns a new
-  // linked Service Request" in docs/07-status-transition-matrix.md §1.
-  assertValidTransition('SERVICE_REQUEST', original.status, 'REOPENED', actor.role);
-
-  return applyReopen(original, reason, actor);
-}
-
-const REOPEN_REVIEWER_ROLES = ['CUSTOMER_SUPPORT_EXECUTIVE', 'HAPPY_CALL_EXECUTIVE'];
-
-// CUSTOMER-initiated — does NOT touch the original SR or spawn a new one yet;
-// just records a PENDING request and notifies reviewers. The CLOSED/PAID ->
-// REOPENED transition only actually happens once approveReopenRequest runs.
-export async function requestReopen(id: string, reason: string, actor: AccessTokenPayload) {
-  const original = await ServiceRequestModel.findById(id);
-  if (!original) throw new NotFoundError('Service request not found');
-  if (!['CLOSED', 'PAID'].includes(original.status)) {
-    throw new ConflictError('Only a closed or paid service request can be reopened', 'REOPEN_NOT_ALLOWED');
-  }
-
-  const rootId = await findRootServiceRequestId(original);
-  const priorReopenCount = await ReopenRecordModel.countDocuments({ originalServiceRequestId: rootId, status: { $ne: 'REJECTED' } });
-  const reopenCount = priorReopenCount + 1;
-
-  const reopenRecord = await ReopenRecordModel.create({
-    originalServiceRequestId: rootId,
-    requestedServiceRequestId: original._id,
-    reason,
-    reopenedBy: actor.sub,
-    withinPolicyWindow: false, // recomputed properly once approved, per applyReopen
-    warrantyApplied: false,
-    reopenCount,
-    status: 'PENDING',
-  });
-
-  await logActivity({
-    entityType: 'SERVICE_REQUEST',
-    entityId: id,
-    user: actor,
-    action: 'REOPEN_REQUESTED',
-    module: 'service-requests',
-    reason,
-    newValue: { reopenRequestId: reopenRecord._id.toString() },
-  });
-
-  const reviewers = original.branchId
-    ? await UserModel.find({ branchId: original.branchId, role: { $in: REOPEN_REVIEWER_ROLES } })
-    : await UserModel.find({ role: { $in: ['ADMIN', 'SUPER_ADMIN'] } });
-  for (const reviewer of reviewers) {
-    await trigger('REOPEN_REQUESTED', {
-      recipient: { userId: reviewer._id.toString() },
-      variables: { serviceRequestId: id, reason },
-    });
-  }
-
-  return reopenRecord;
-}
-
-async function assertActorOwnsReopenReview(record: IReopenRecord, actor: AccessTokenPayload): Promise<void> {
-  if (['ADMIN', 'SUPER_ADMIN'].includes(actor.role)) return;
-  if (!REOPEN_REVIEWER_ROLES.includes(actor.role)) {
-    throw new AppError(403, 'Only Customer Support / Happy Call staff can review reopen requests', [
-      { field: 'general', code: 'FORBIDDEN', message: `Role ${actor.role} cannot review reopen requests` },
-    ]);
-  }
-  if (actor.branchId) {
-    const sr = await ServiceRequestModel.findById(record.requestedServiceRequestId).select('branchId');
-    if (sr?.branchId && sr.branchId.toString() !== actor.branchId) {
-      throw new NotFoundError('Reopen request not found');
-    }
-  }
-}
-
-export async function approveReopenRequest(reopenRequestId: string, actor: AccessTokenPayload) {
-  const record = await ReopenRecordModel.findById(reopenRequestId);
-  if (!record) throw new NotFoundError('Reopen request not found');
-  if (record.status !== 'PENDING') {
-    throw new ConflictError('This reopen request has already been reviewed', 'REOPEN_REQUEST_ALREADY_REVIEWED');
-  }
-  await assertActorOwnsReopenReview(record, actor);
-
-  const original = await ServiceRequestModel.findById(record.requestedServiceRequestId);
-  if (!original) throw new NotFoundError('Service request not found');
-  if (!['CLOSED', 'PAID'].includes(original.status)) {
-    throw new ConflictError('This service request is no longer eligible to be reopened', 'REOPEN_NOT_ALLOWED');
-  }
-  assertValidTransition('SERVICE_REQUEST', original.status, 'REOPENED', actor.role);
-
-  const result = await applyReopen(original, record.reason, actor, record);
-
-  await trigger('REOPEN_APPROVED', {
-    recipient: { customerId: original.customerId.toString() },
-    variables: { serviceRequestId: original._id.toString(), newServiceRequestId: result.newServiceRequest._id.toString() },
-  });
-
-  return result;
-}
-
-export async function rejectReopenRequest(reopenRequestId: string, rejectionReason: string, actor: AccessTokenPayload) {
-  const record = await ReopenRecordModel.findById(reopenRequestId);
-  if (!record) throw new NotFoundError('Reopen request not found');
-  if (record.status !== 'PENDING') {
-    throw new ConflictError('This reopen request has already been reviewed', 'REOPEN_REQUEST_ALREADY_REVIEWED');
-  }
-  await assertActorOwnsReopenReview(record, actor);
-
-  record.status = 'REJECTED';
-  record.rejectionReason = rejectionReason;
-  record.reviewedBy = actor.sub as never;
-  record.reviewedAt = new Date();
-  await record.save();
-
-  await logActivity({
-    entityType: 'SERVICE_REQUEST',
-    entityId: record.requestedServiceRequestId.toString(),
-    user: actor,
-    action: 'REOPEN_REJECTED',
-    module: 'service-requests',
-    reason: rejectionReason,
-  });
-
-  const original = await ServiceRequestModel.findById(record.requestedServiceRequestId).select('customerId');
-  if (original) {
-    await trigger('REOPEN_REJECTED', {
-      recipient: { customerId: original.customerId.toString() },
-      variables: { serviceRequestId: original._id.toString(), reason: rejectionReason },
-    });
-  }
-
-  return record;
-}
-
-export async function getReopenHistory(serviceRequestId: string) {
-  const sr = await ServiceRequestModel.findById(serviceRequestId);
-  if (!sr) throw new NotFoundError('Service request not found');
-  const rootId = await findRootServiceRequestId(sr);
-  return ReopenRecordModel.find({ originalServiceRequestId: rootId })
-    .populate('reopenedBy', 'name')
-    .sort({ reopenedAt: 1 });
-}
+export { approveReopenRequest, getReopenHistory, rejectReopenRequest, reopenServiceRequest, requestReopen } from './reopen.service';
 
 export async function getAssignmentHistory(serviceRequestId: string) {
   return AssignmentHistoryModel.find({ serviceRequestId })
@@ -1252,63 +777,4 @@ export async function verifyCompletionOtp(serviceRequestId: string, otp: string)
   await record.save();
   await ServiceRequestModel.updateOne({ _id: serviceRequestId }, { $set: { completionVerifiedAt: new Date() } });
   return { verified: true };
-}
-
-// Periodic technician-location ping while TECHNICIAN_EN_ROUTE — docs/manish/09 §5.
-// Event-based, not a continuous GPS trail (docs/08-system-architecture.md §4).
-// Only someone who can see the job may broadcast a location for it, and only
-// while the technician is actually on the way — otherwise any field login
-// could move another job's technician on the customer's map.
-//
-// Also the arrival alert: the first ping inside NEARBY_RADIUS_M of the
-// booking's map pin tells the resident once per visit, so they can be home,
-// tell the guard, or have the Mygate invite ready.
-export const NEARBY_RADIUS_M = 500;
-
-export async function recordLocationPing(
-  serviceRequestId: string,
-  geo: { lat: number; lng: number },
-  scope: DataScope,
-  user: AccessTokenPayload,
-): Promise<{ distanceMeters: number | null; nearbyAlertSent: boolean }> {
-  if (CUSTOMER_ROLES_FOR_SCOPE.includes(user.role)) throw new ForbiddenError('Only field staff can share a live location');
-  if (!Types.ObjectId.isValid(serviceRequestId)) throw new NotFoundError('Service request not found');
-  const sr = await ServiceRequestModel.findById(serviceRequestId)
-    .select('status number customerId assigneeType assigneeId vendorTechnicianUserId branchId subBranchId addressSnapshot scheduledDate scheduledSlot +arrivalAlert')
-    .lean();
-  if (!sr) throw new NotFoundError('Service request not found');
-  await assertOwnServiceRequestAccess(sr, scope, user);
-  if (sr.status !== 'TECHNICIAN_EN_ROUTE') throw new ConflictError('Live location is shared only while travelling to the customer');
-
-  const destination = addressPoint(sr.addressSnapshot);
-  const distance = destination ? Math.round(distanceMeters(geo, destination)) : null;
-  emitTechnicianLocationUpdated(serviceRequestId, { serviceRequestId, geo, at: new Date(), distanceMeters: distance });
-  // Last known spot for the office's live panel and dispatch suggestions.
-  await saveFieldLocation(user.sub, geo, serviceRequestId).catch(() => undefined);
-
-  let nearbyAlertSent = false;
-  if (distance !== null && distance <= NEARBY_RADIUS_M) {
-    const technicianUserId = sr.vendorTechnicianUserId ?? new Types.ObjectId(user.sub);
-    const existing = sr.arrivalAlert;
-    const alreadySent = !!existing
-      && existing.technicianUserId?.toString() === technicianUserId.toString()
-      && existing.scheduledDate?.getTime() === sr.scheduledDate?.getTime()
-      && existing.scheduledSlot === sr.scheduledSlot;
-    if (!alreadySent) {
-      // Compare-and-set so two overlapping pings can't both notify.
-      const claimed = await ServiceRequestModel.updateOne(
-        { _id: sr._id, 'arrivalAlert.sentAt': existing?.sentAt ?? { $exists: false } },
-        { $set: { arrivalAlert: { technicianUserId, scheduledDate: sr.scheduledDate, scheduledSlot: sr.scheduledSlot, sentAt: new Date() } } },
-        { timestamps: false },
-      );
-      if (claimed.modifiedCount) {
-        nearbyAlertSent = true;
-        void trigger('TECHNICIAN_NEARBY', {
-          recipient: { customerId: sr.customerId.toString() },
-          variables: { serviceRequestId, number: sr.number, distance: distance < 100 ? 'less than 100 m' : `about ${Math.round(distance / 50) * 50} m` },
-        });
-      }
-    }
-  }
-  return { distanceMeters: distance, nearbyAlertSent };
 }

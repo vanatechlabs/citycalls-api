@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission } from '../../middleware/permission.middleware';
 import { validate } from '../../middleware/validate.middleware';
+import { officeOnly } from '../customer-profiles/requestAccess';
 import {
   createCustomerSchema,
   updateCustomerSchema,
@@ -17,7 +18,7 @@ import * as ctrl from './customers.controller';
 const router = Router();
 
 router.get('/customers', authMiddleware, requirePermission('customers', 'view'), validate(listCustomersQuerySchema, 'query'), ctrl.listCustomersHandler);
-router.get('/customers/duplicates', authMiddleware, requirePermission('customers', 'view'), ctrl.findDuplicatesHandler);
+router.get('/customers/duplicates', authMiddleware, requirePermission('customers', 'view'), officeOnly, ctrl.findDuplicatesHandler);
 router.get('/customers/me', authMiddleware, ctrl.getOwnCustomerHandler);
 router.patch('/customers/me', authMiddleware, validate(updateCustomerSchema), ctrl.updateOwnCustomerHandler);
 router.post('/customers/me/addresses', authMiddleware, validate(addAddressSchema), ctrl.addOwnAddressHandler);

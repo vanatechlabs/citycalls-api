@@ -1,4 +1,6 @@
 import { Schema, model, Document, Types } from 'mongoose';
+import { PartnerProfile, partnerProfileSchema } from '../onboarding/partnerProfile';
+import { PartnerIdentity, partnerIdentitySchema } from '../onboarding/partnerIdentity';
 
 // docs/09-database-architecture.md §2 "employees".
 export interface IAvailabilitySlot {
@@ -18,6 +20,16 @@ export interface IEmployee extends Document {
   dailyCapacity: number;
   active: boolean;
   fcmTokens: string[];
+  partnerProfile?: PartnerProfile;
+  /** Public photo (files, entity type EMPLOYEE_PHOTO). */
+  profilePhotoFileId?: Types.ObjectId;
+  exactAddress?: string;
+  pincode?: string;
+  city?: string;
+  state?: string;
+  identity?: PartnerIdentity;
+  /** The application this employee was approved from. */
+  signupId?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +52,15 @@ const employeeSchema = new Schema<IEmployee>(
     dailyCapacity: { type: Number, default: 5 },
     active: { type: Boolean, default: true },
     fcmTokens: { type: [String], default: [] },
+    partnerProfile: { type: partnerProfileSchema, required: false },
+    profilePhotoFileId: { type: Schema.Types.ObjectId, ref: 'File' },
+    exactAddress: { type: String, trim: true },
+    pincode: { type: String, trim: true },
+    city: { type: String, trim: true },
+    state: { type: String, trim: true },
+    // Left out of every read unless asked for, so a list can't show it by accident.
+    identity: { type: partnerIdentitySchema, required: false, select: false },
+    signupId: { type: Schema.Types.ObjectId, ref: 'VendorSignup' },
   },
   { timestamps: true }
 );

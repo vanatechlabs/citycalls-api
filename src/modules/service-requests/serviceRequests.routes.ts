@@ -22,6 +22,7 @@ import {
   submitFeedbackSchema,
   verifyCompletionOtpSchema,
   locationPingSchema,
+  officeStatusSchema,
   listServiceRequestsQuerySchema,
   bookingCheckoutSchema,
   bookingCheckoutConfirmSchema,
@@ -66,5 +67,9 @@ router.get('/service-requests/:id/reopen-history', authMiddleware, requirePermis
 router.post('/service-requests/:id/completion-otp/request', authMiddleware, requirePermission('serviceRequests', 'edit'), ctrl.requestCompletionOtpHandler);
 router.post('/service-requests/:id/completion-otp/verify', authMiddleware, requirePermission('serviceRequests', 'edit'), validate(verifyCompletionOtpSchema), ctrl.verifyCompletionOtpHandler);
 router.post('/service-requests/:id/location-ping', authMiddleware, requirePermission('serviceRequests', 'edit'), validate(locationPingSchema), ctrl.locationPingHandler);
+// Who is on the job, where they are while it is active, and its steps with times.
+router.get('/service-requests/:id/tracking', authMiddleware, requirePermission('serviceRequests', 'view'), ctrl.trackingHandler);
+// The office marking a step for the technician (phone off, rang in…).
+router.patch('/service-requests/:id/office-status', authMiddleware, requirePermission('serviceRequests', 'edit'), validate(officeStatusSchema), ctrl.officeStatusHandler);
 
 export default router;

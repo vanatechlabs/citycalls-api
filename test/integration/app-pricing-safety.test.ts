@@ -152,7 +152,7 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     expect(bookings[0].id).toBe(bookings[1].id);
     expect(await ServiceRequestModel.countDocuments()).toBe(1);
   });
-  it('lists and enforces the same branch opening hours', async () => {
+  it('offers every configured slot of an open day, also outside office hours, and none on a closed one', async () => {
     const date = new Date(Date.now() + 3 * 86400000);
     const day = new Date(indiaDay(date) + 'T12:00:00Z').getUTCDay();
     branch.workingHours = [{ day, openTime: '10:00', closeTime: '18:00', closed: false }];
@@ -164,10 +164,14 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     const past = await getAppointmentSlots(branch.id, new Date(Date.now() - 7 * 86400000));
     expect(past).toEqual({ dayClosed: true, slots: [] });
     const { slots } = await getAppointmentSlots(branch.id, date);
-    expect(slots.find(slot => slot.key === 'EARLY')?.available).toBe(false);
-    expect(slots.find(slot => slot.key === 'OPEN')?.available).toBe(true);
-    await expect(assertSlotAvailable(branch.id, date, 'Early')).rejects.toThrow('working hours');
+    // Free places used to be reported as unavailable here, which phones print as "Full".
+    expect(slots.map(slot => [slot.key, slot.available, slot.remaining])).toEqual([['EARLY', true, 1], ['OPEN', true, 1]]);
+    await expect(assertSlotAvailable(branch.id, date, 'Early')).resolves.toBeUndefined();
     await expect(assertSlotAvailable(branch.id, date, 'Open')).resolves.toBeUndefined();
+
+    const nextDay = new Date(date.getTime() + 86400000);
+    expect(await getAppointmentSlots(branch.id, nextDay)).toEqual({ dayClosed: true, slots: [] });
+    await expect(assertSlotAvailable(branch.id, nextDay, 'Open')).rejects.toThrow('closed on the selected date');
   });
   it('cuts booking slots from the branch hours when a slot length is set, or when no master slot fits', async () => {
     const date = new Date(Date.now() + 3 * 86400000);
@@ -197,7 +201,9 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     expect(await ServiceRequestModel.countDocuments()).toBe(1);
   });
   it('shares a Mygate invite with the allocated technician, and clears it on dispatch', async () => {
-    const vendor = await VendorModel.create({ companyName: 'Vendor', commissionModel: 'FIXED' });
+    // Only a company approved for the kind of work (HIGLOW: salon) that serves the area can be sent.
+    const suitable = { commissionModel: 'FIXED', partnerProfile: { businessCategories: ['HIGLOW'] }, serviceAreas: { pinCodes: [address.pinCode] } };
+    const vendor = await VendorModel.create({ companyName: 'Vendor', ...suitable });
     const technician = await UserModel.create({
       name: 'Allocated technician', mobile: '9000000015', passwordHash: 'unused',
       role: 'VENDOR_TECHNICIAN', vendorId: vendor._id,
@@ -294,7 +300,7 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
       assigneeType: 'VENDOR', assigneeId: new Types.ObjectId().toString(), method: 'MANUAL',
     }, admin, { branchId: branch.id })).rejects.toThrow('active vendor');
     expect((await ServiceRequestModel.findById(sr.id))?.status).toBe('ASSIGNED_TO_VENDOR');
-    const replacement = await VendorModel.create({ companyName: 'Replacement', commissionModel: 'FIXED' });
+    const replacement = await VendorModel.create({ companyName: 'Replacement', ...suitable });
     await assignServiceRequest(sr.id, {
       assigneeType: 'VENDOR', assigneeId: replacement.id, method: 'MANUAL',
     }, admin, { branchId: branch.id });
@@ -480,7 +486,8 @@ describe('App pricing and safety contracts against transactional MongoDB', () =>
     const sr = await job(fixed, { status: 'PAYMENT_PENDING' });
     const bill = await invoice(sr._id);
     await recordPayment(bill.id, { idempotencyKey: 'job-payment-1', amount: 250, method: 'CASH' }, admin);
-    expect((await ServiceRequestModel.findById(sr.id))!.status).toBe('PAID');
+    // A paid job is closed at once; the happy call no longer holds it open.
+    expect((await ServiceRequestModel.findById(sr.id))!.status).toBe('CLOSED');
     expect((await InvoiceModel.findById(bill.id))!.status).toBe('PAID');
     expect(await PaymentReceiptModel.countDocuments()).toBe(1);
   });

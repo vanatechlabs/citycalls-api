@@ -1,8 +1,10 @@
-import { Response, NextFunction } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import * as notificationsService from './notifications.service';
 import * as pushCampaigns from './pushCampaigns.service';
 import * as firebaseKey from './firebaseKey.service';
 import * as autopilot from './festivalAutopilot';
+import * as partnerMessages from '../partner-notifications/partnerNotifications';
+import { recordDeliveryReport } from '../partner-notifications/deliveryReports';
 import { sendSuccess, paramAsString } from '../../lib/apiResponse';
 import { ScopedRequest } from '../../middleware/permission.middleware';
 import { UnauthorizedError } from '../../lib/errors';
@@ -49,8 +51,44 @@ export async function listTemplatesHandler(req: ScopedRequest, res: Response, ne
 
 export async function updateTemplateHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
-    const template = await notificationsService.updateTemplate(paramAsString(req.params.id), req.body);
+    if (!req.user) throw new UnauthorizedError();
+    const template = await notificationsService.updateTemplate(paramAsString(req.params.id), req.body, req.user);
     sendSuccess(res, template, 'Notification template updated successfully');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function partnerMessagesHandler(_req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    sendSuccess(res, await partnerMessages.partnerMessageOverview(), 'Partner messages fetched');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function partnerMessageLogHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    const { items, meta } = await partnerMessages.partnerMessageLog(req.query as unknown as partnerMessages.MessageLogFilters);
+    sendSuccess(res, items, 'Message log fetched', meta);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function sendPartnerMessageAgainHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+    sendSuccess(res, await partnerMessages.sendPartnerMessageAgain(paramAsString(req.params.id), req.user), 'It will be sent in a few seconds');
+  } catch (err) {
+    next(err);
+  }
+}
+
+/** Called by AiSensy, not by a person: the signature is the login. */
+export async function aisensyWebhookHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    sendSuccess(res, await recordDeliveryReport(req.body, req.get('x-aisensy-signature')), 'ok');
   } catch (err) {
     next(err);
   }

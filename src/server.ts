@@ -11,6 +11,8 @@ import { startEscalationCheckInterval } from './jobs/escalationCheck';
 import { startAcceptDeadlineInterval } from './lib/jobAcceptance';
 import { startHappyCallSchedulerInterval } from './jobs/happyCallScheduler';
 import { startCampaignSchedulerInterval } from './jobs/campaignScheduler';
+import { startDispatchWorker } from './modules/dispatch/dispatchWorker';
+import { AUTOMATIC_MIGRATIONS, runMigrations } from './migrations';
 import { env } from './config/env';
 import { upgradeRegistrationLifecycle } from './modules/registrations/registrationLifecycle.migration';
 import { grantFormerlyAlwaysShownMenus, renameMenuAccessKeys } from './modules/users/menuAccessRename.migration';
@@ -20,6 +22,7 @@ import { addPropertyCleaningPages } from './modules/websites/city-calls/pages/pr
 import { backfillCustomerProfiles } from './modules/customer-profiles/customerProfile.backfill';
 import { cancelDuplicateActiveInvoices } from './modules/finance/duplicateInvoices.repair';
 import { ensureBootstrapAdmin } from './modules/users/bootstrapAdmin';
+import { loadConnections } from './modules/config/connections.service';
 import { loadFirebaseKey } from './modules/notifications/firebaseKey.service';
 
 async function main(): Promise<void> {
@@ -35,6 +38,10 @@ async function main(): Promise<void> {
   await addPropertyCleaningLinks().catch((error) => console.error('[navbar] property cleaning links failed', error));
   await addPropertyCleaningPages().catch((error) => console.error('[pages] property cleaning pages failed', error));
   await ensureBootstrapAdmin();
+  // Before the permission / status caches load: migrations may add to both.
+  await runMigrations(AUTOMATIC_MIGRATIONS);
+  // Keys and campaign names saved in Admin → Settings.
+  await loadConnections().catch((error) => console.error('[connections] load failed', error));
   // Firebase key uploaded in Admin → Notifications (phone pop-ups).
   await loadFirebaseKey().catch((error) => console.error('[firebase-key] load failed', error));
   const permissionCount = await loadPermissionCache();
@@ -47,6 +54,7 @@ async function main(): Promise<void> {
   startAcceptDeadlineInterval();
   startHappyCallSchedulerInterval();
   startCampaignSchedulerInterval();
+  startDispatchWorker();
   const financeRecovery = setInterval(() => { void runEstimateRecovery().catch(error => console.error('[finance-recovery]', error)); }, 30000);
   financeRecovery.unref();
   const gatewayRecovery = setInterval(() => { void recoverGatewayPayments().catch(error => console.error('[gateway-recovery]', error)); }, 60000);

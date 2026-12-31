@@ -20,6 +20,12 @@ export const MASTER_TYPES = [
   'APPOINTMENT_SLOT',
   'PAYMENT_METHOD',
   'CUSTOMER_TYPE',
+  // The lines of business a field partner is approved for (HiGlow, ClapPro,
+  // Home Appliances…). SERVICE_CATEGORY entries point at one through
+  // meta.businessCategory (its key).
+  'BUSINESS_CATEGORY',
+  // Skill Master. meta: { businessCategories: string[], certificateRequired: boolean }.
+  'SKILL',
 ] as const;
 
 export type MasterType = (typeof MASTER_TYPES)[number];

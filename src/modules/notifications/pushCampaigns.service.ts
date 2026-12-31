@@ -10,6 +10,7 @@ import { emitNotificationNew } from '../../realtime';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import type { AccessTokenPayload } from '../../lib/jwt';
+import { sendDuePartnerMessages } from '../partner-notifications/partnerNotifications';
 
 export const BROADCAST_TRIGGER = 'ADMIN_BROADCAST';
 const FIELD_APP_ROLES = ['EMPLOYEE', 'TECHNICIAN', 'VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_TECHNICIAN'];
@@ -318,6 +319,9 @@ export async function dispatchPushCampaign(id: string): Promise<void> {
 
 /** Called by the campaign scheduler every few seconds. */
 export async function sendDuePushCampaigns(): Promise<number> {
+  // WhatsApp messages to partners wait in the same collection and go out in
+  // the same round of the scheduler.
+  await sendDuePartnerMessages().catch((error) => console.error('[partner-messages] sending failed', error));
   const due = await PushCampaignModel.find({ status: 'SCHEDULED', scheduledAt: { $lte: new Date() } })
     .sort({ scheduledAt: 1 }).limit(10).select('_id').lean();
   for (const c of due) await dispatchPushCampaign(c._id.toString());

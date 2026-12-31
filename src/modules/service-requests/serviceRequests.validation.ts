@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SERVICE_REQUEST_STATUSES, ASSIGNEE_TYPES } from './serviceRequests.model';
+import { SERVICE_REQUEST_STATUSES, ASSIGNEE_TYPES, BILLING_TYPES, CANCELLED_BY, GEO_ACCURACIES, GEO_SOURCES } from './serviceRequests.model';
 
 const addressSnapshotSchema = z.object({
   line1: z.string().min(1),
@@ -12,6 +12,9 @@ const addressSnapshotSchema = z.object({
   // Map pin chosen at booking: lets the field app navigate and lets the API
   // tell the resident when their technician is close.
   geo: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
+  // Apps older than 2027 send only the pin; createServiceRequest fills these in.
+  geoSource: z.enum(GEO_SOURCES).optional(),
+  geoAccuracy: z.enum(GEO_ACCURACIES).optional(),
 });
 
 const objectId = z.string().regex(/^[a-f0-9]{24}$/i);
@@ -69,28 +72,53 @@ export const changeStatusSchema = z.object({
   idempotencyKey: z.string().optional(),
 });
 
+/** What goes with a choice of person, whichever button was pressed. */
+const personChoiceShape = {
+  technicianUserId: objectId.optional(),
+  reason: z.string().trim().max(500).optional(),
+  // "Send them anyway", for warnings only (dispatch/eligibility.ts).
+  override: z.boolean().optional(),
+  // Picked from the recommended list.
+  recommended: z.boolean().optional(),
+};
+
 export const assignSchema = z.object({
   assigneeType: z.enum(ASSIGNEE_TYPES),
   assigneeId: z.string(),
+  // RULE_ENGINE is accepted from old screens but kept as MANUAL: a person pressed the button.
   method: z.enum(['MANUAL', 'RULE_ENGINE', 'BYPASS']).default('MANUAL'),
-  reason: z.string().optional(),
+  branchId: objectId.optional(),
+  subBranchId: objectId.optional(),
+  ...personChoiceShape,
 });
 
 export const reassignSchema = assignSchema;
-const dispatchId = z.string().regex(/^[a-f0-9]{24}$/i);
 
 export const dispatchSchema = z.object({
   assigneeType: z.enum(['EMPLOYEE', 'TEAM', 'VENDOR']),
-  assigneeId: dispatchId,
-  branchId: dispatchId,
-  subBranchId: dispatchId.optional(),
+  assigneeId: objectId,
+  branchId: objectId,
+  subBranchId: objectId.optional(),
+  ...personChoiceShape,
 });
 
 export const cancelSchema = z.object({
   reason: z.string().min(1),
   // false when the office closes an old/test job: no "booking cancelled" message.
   notifyCustomer: z.boolean().optional(),
+  // On whose wish; worked out from who presses the button when left out.
+  cancelledBy: z.enum(CANCELLED_BY).optional(),
 });
+
+/** Steps the office may mark for the technician (officeStatus.service.ts). */
+export const OFFICE_STEPS = ['ACCEPTED', 'EN_ROUTE', 'ARRIVED', 'WORK_STARTED', 'ON_HOLD', 'COMPLETED', 'CUSTOMER_UNAVAILABLE'] as const;
+
+export const officeStatusSchema = z.object({
+  to: z.enum(OFFICE_STEPS),
+  reason: z.string().trim().min(2, 'Write why the office marks this').max(500),
+  // What the technician says they collected (₹) is only noted; the payment is recorded under Finance.
+  completion: z.object({ note: z.string().trim().min(2).max(1000), collected: z.number().nonnegative().max(10_000_000).optional() }).optional(),
+}).refine((v) => v.to !== 'COMPLETED' || v.completion, { message: 'Write how you know the work is finished', path: ['completion', 'note'] });
 
 // The field assignee asks the office to take back a job they already accepted.
 export const quitDecisionSchema = z.object({
@@ -102,8 +130,19 @@ export const quitJobSchema = z.object({
   reason: z.string().trim().min(2, 'Tell the office why').max(300),
 });
 
+/** Who goes on a repeat visit and who pays; the office's choice, never the customer's. */
+export const repeatVisitShape = {
+  technician: z.enum(['SAME', 'DIFFERENT', 'LATER']).optional(),
+  assigneeType: z.enum(['EMPLOYEE', 'VENDOR']).optional(),
+  assigneeId: objectId.optional(),
+  technicianUserId: objectId.optional(),
+  billing: z.enum(BILLING_TYPES).optional(),
+  override: z.boolean().optional(),
+};
+
 export const reopenSchema = z.object({
-  reason: z.string().min(1),
+  reason: z.string().trim().min(1).max(1000),
+  ...repeatVisitShape,
 });
 
 export const rescheduleSchema = z.object({
@@ -121,10 +160,18 @@ export const verifyCompletionOtpSchema = z.object({
   otp: z.string().length(6, 'Enter the 6-digit OTP'),
 });
 
-export const locationPingSchema = z.object({
-  lat: z.number(),
-  lng: z.number(),
+const locationPointSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  accuracy: z.number().nonnegative().optional(),
+  recordedAt: z.coerce.date().optional(),
 });
+
+/** One position, or up to 200 kept while offline; with `points` a lat/lng beside it is the newest of them again. */
+export const locationPingSchema = z.union([
+  z.object({ points: z.array(locationPointSchema.extend({ recordedAt: z.coerce.date() })).min(1).max(200) }),
+  locationPointSchema,
+]);
 
 export const listServiceRequestsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

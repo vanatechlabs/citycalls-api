@@ -235,7 +235,9 @@ export function festivalsBetween(from: string, to: string, themes: FestivalTheme
     const start = indiaDate(t.startsAt);
     const end = indiaDate(t.endsAt ?? t.startsAt);
     if (end < start) continue;
-    const base = (t.base && FESTIVALS[t.base] ? t.base : Object.keys(FESTIVALS).find((k) => t.key.startsWith(k))) ?? undefined;
+    // The app theme and the calendar have different names for the same day.
+    const look = t.base === 'gurunanak' ? 'gurpurab' : t.base;
+    const base = (look && FESTIVALS[look] ? look : Object.keys(FESTIVALS).find((k) => t.key.startsWith(k))) ?? undefined;
     // The calendar entry for the same festival near this window.
     const match = base
       ? list.find((o) => o.key === base && daysBetween(end, o.start) <= 10 && daysBetween(o.end, start) <= 10)

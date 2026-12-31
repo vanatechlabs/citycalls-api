@@ -8,7 +8,7 @@ export const PBR_MATERIALS = ['gold', 'brass', 'silver', 'copper', 'marble', 'cl
 export const THEME_SCENES = [
   'auto', 'podium', 'diyas', 'tree', 'mirrorball', 'gulal', 'dome', 'kites', 'arch', 'rakhi', 'matki', 'modak', 'lamp', 'garba',
   'midnight', 'skyline', 'cottage', 'bonfire', 'pongal', 'flypast', 'redfort', 'pichkari', 'crescent', 'thali', 'jhula', 'dhol',
-  'boat', 'bow', 'kandil', 'dhunuchi', 'sieve', 'ghat', 'pavilion', 'trishul',
+  'boat', 'bow', 'kandil', 'dhunuchi', 'sieve', 'ghat', 'pavilion', 'trishul', 'dhwaja',
 ] as const;
 export const CELEBRATIONS = ['auto', 'fireworks', 'confetti', 'tricolour', 'snow', 'petals', 'lanterns', 'sparkles', 'gulal'] as const;
 

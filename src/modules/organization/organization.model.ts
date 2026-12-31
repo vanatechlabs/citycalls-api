@@ -27,7 +27,7 @@ export interface IBranch extends Document {
   registeredAddress?: { line1: string; city: string; state: string; pinCode: string };
   gstin?: string;
   // Where field staff collect UPI payments at the door (QR on the invoice
-  // screen). Unset → the COLLECT_UPI_ID env fallback, or no QR at all.
+  // screen). Unset → the company-wide one from Settings, or no QR at all.
   upiId?: string;
   upiPayeeName?: string;
   createdAt: Date;

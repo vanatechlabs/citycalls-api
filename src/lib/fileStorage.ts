@@ -125,8 +125,13 @@ export interface LocalUploadResult {
   absolutePath: string;
 }
 
-export function saveLocalFile(entityType: string, entityId: string, category: FileCategory, originalName: string, buffer: Buffer): LocalUploadResult {
-  const folder = folderFor(entityType, entityId, category);
+// Private documents go under a dot folder: express.static never serves those,
+// so they can only be read through GET /files/:id/content. Inside the same
+// uploads folder, so it is on the same disk and in the same backups.
+const PRIVATE_FOLDER = '.private';
+
+export function saveLocalFile(entityType: string, entityId: string, category: FileCategory, originalName: string, buffer: Buffer, isPrivate = false): LocalUploadResult {
+  const folder = `${isPrivate ? `${PRIVATE_FOLDER}/` : ''}${folderFor(entityType, entityId, category)}`;
   const dir = path.join(UPLOAD_ROOT, folder);
   fs.mkdirSync(dir, { recursive: true });
 
@@ -136,6 +141,23 @@ export function saveLocalFile(entityType: string, entityId: string, category: Fi
 
   const key = `${folder}/${safeName}`;
   return { key, url: `/uploads/${key}`, absolutePath };
+}
+
+/** The file on disk, or null when it is missing or the key points outside the uploads folder. */
+export function localFilePath(key: string): string | null {
+  const absolutePath = path.resolve(UPLOAD_ROOT, key);
+  return absolutePath.startsWith(path.resolve(UPLOAD_ROOT) + path.sep) && fs.existsSync(absolutePath) ? absolutePath : null;
+}
+
+/**
+ * What the file really is, from its first bytes. The type a browser or app
+ * sends along is only a claim.
+ */
+export function documentTypeOf(buffer: Buffer): 'application/pdf' | 'image/jpeg' | 'image/png' | null {
+  if (buffer.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf';
+  if (buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  return null;
 }
 
 export function deleteLocalFile(key: string): void {

@@ -1,10 +1,15 @@
 import { z } from 'zod';
 
+// 'customer': a staff number gets a customer session for personal bookings
+// instead of its staff role (lib/customerPersona). 'vendor': only technicians
+// and vendors get in, and an unknown number never becomes a customer.
+const signInApp = z.enum(['customer', 'vendor']);
+
 export const loginSchema = z.object({
   identifier: z.string().min(3, 'Enter your username, email or mobile number'),
   password: z.string().min(1, 'Password is required'),
   deviceName: z.string().trim().min(1).max(120).optional(),
-  app: z.enum(['customer']).optional(),
+  app: signInApp.optional(),
 });
 
 export const refreshSchema = z.object({
@@ -14,15 +19,14 @@ export const refreshSchema = z.object({
 
 export const otpRequestSchema = z.object({
   mobile: z.string().min(10, 'Enter a valid mobile number'),
+  app: signInApp.optional(),
 });
 
 export const otpVerifySchema = z.object({
   mobile: z.string().min(10, 'Enter a valid mobile number'),
   otp: z.string().length(6, 'Enter the 6-digit OTP'),
   deviceName: z.string().trim().min(1).max(120).optional(),
-  // The customer app says so — a staff number then gets a customer session
-  // for personal bookings instead of its staff role (lib/customerPersona).
-  app: z.enum(['customer']).optional(),
+  app: signInApp.optional(),
 });
 
 export const passwordResetRequestSchema = z.object({

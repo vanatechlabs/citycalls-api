@@ -4,7 +4,8 @@ import { sendSuccess } from '../../../../lib/apiResponse';
 import { authMiddleware } from '../../../../middleware/auth.middleware';
 import { requirePermission, ScopedRequest } from '../../../../middleware/permission.middleware';
 import { validate } from '../../../../middleware/validate.middleware';
-import { getPublicSiteSettings, getSiteSettings, siteSettingsUpdateSchema, updateSiteSettings } from './siteSettings';
+import { ForbiddenError } from '../../../../lib/errors';
+import { SCRIPT_SETTINGS, getPublicSiteSettings, getSiteSettings, siteSettingsUpdateSchema, updateSiteSettings } from './siteSettings';
 
 // Admin Section → Settings → Website look. Same access as the other system
 // settings: config.view to see, config.manageSettings to change.
@@ -31,6 +32,7 @@ router.put(
   requirePermission('config', 'manageSettings'),
   validate(siteSettingsUpdateSchema),
   handle(async (req, res) => {
+    if (req.user?.role !== 'SUPER_ADMIN' && SCRIPT_SETTINGS.some((key) => key in req.body)) throw new ForbiddenError('Only a Super Admin can change the website scripts');
     const actor = await resolveActor(req.user?.sub);
     sendSuccess(res, await updateSiteSettings(req.body, actor), 'Site settings saved');
   })

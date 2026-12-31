@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { MAX_THEME_ITEMS, STORE_EFFECTS, STORE_ITEM_MOTIONS, STORE_ITEM_SIZES, STORE_ITEM_SPOTS, STORE_THEME_BASES, STORE_THEME_COLOR_KEYS } from './storefront.model';
 import { themeGraphicsSchema } from './themeGraphics';
+import { categoryLayoutSchema, homeTextSchema } from './homeText';
 
 const hex = z.string().trim().regex(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/, 'Use a colour like #1A2B3C');
 const text = (max: number) => z.string().trim().max(max);
 const slug = z.string().trim().toLowerCase().min(2).max(40).regex(/^[a-z0-9][a-z0-9_-]*$/, 'Use lowercase letters, numbers, - or _');
 // Images come from the shared upload flow (Cloudinary/local) or app assets.
-const imageRef = z.string().trim().max(500).refine((value) => /^(https?:\/\/|\/|assets\/)/.test(value), 'Upload an image first');
+export const imageRef = z.string().trim().max(500).refine((value) => /^(https?:\/\/|\/|assets\/)/.test(value), 'Upload an image first');
 
 export const STORE_ACTION_TYPES = ['none', 'tab', 'category', 'service', 'browse', 'search', 'bookings', 'support', 'url'] as const;
 export const STORE_SECTION_TYPES = [
@@ -14,7 +15,7 @@ export const STORE_SECTION_TYPES = [
   'featured', 'categoryGrid', 'stores', 'adCarousel', 'offers', 'serviceGrid', 'footer',
 ] as const;
 
-const actionSchema = z
+export const actionSchema = z
   .object({ type: z.enum(STORE_ACTION_TYPES), value: text(300).optional() })
   .refine((action) => action.type !== 'url' || /^https:\/\//.test(action.value ?? ''), { message: 'Links must start with https://', path: ['value'] });
 
@@ -38,7 +39,7 @@ const sectionSchema = z.object({
   // Section title per festival theme, e.g. { christmas: "The Season's Best" }.
   themedTitles: z.record(slug, text(80)).optional(),
   // Only show during these themes (festival spotlights).
-  onlyThemes: z.array(slug).max(12).optional(),
+  onlyThemes: z.array(slug).max(30).optional(),
   props: z.record(z.string().max(40), z.union([z.string().max(300), z.number(), z.boolean()])).optional(),
 });
 
@@ -68,6 +69,10 @@ export const updateStorefrontConfigSchema = z
     checkout: z.object({ onlinePayment: z.boolean(), payAfterService: z.boolean() })
       .refine((checkout) => checkout.onlinePayment || checkout.payAfterService, 'Keep at least one way to pay')
       .optional(),
+    // null = back to the app's own look.
+    homeText: homeTextSchema.nullable().optional(),
+    categoryLayout: categoryLayoutSchema.nullable().optional(),
+    allTabCategories: z.boolean().optional(),
     // Optimistic lock: the version the editor loaded.
     version: z.number().int().positive(),
   })

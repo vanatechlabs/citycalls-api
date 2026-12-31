@@ -16,6 +16,7 @@ router.post('/files/signed-upload', authMiddleware, validate(signedUploadSchema)
 router.post('/files/confirm', authMiddleware, validate(confirmUploadSchema), ctrl.confirmUploadHandler);
 router.post('/files/upload', authMiddleware, upload.single('file'), validate(uploadFormSchema), ctrl.directUploadHandler);
 router.get('/files', validate(listFilesQuerySchema, 'query'), ctrl.listFilesHandler);
+router.get('/files/:id/content', authMiddleware, ctrl.privateFileContentHandler);
 router.get('/files/:id', ctrl.getFileHandler);
 router.delete('/files/:id', authMiddleware, ctrl.deleteFileHandler);
 

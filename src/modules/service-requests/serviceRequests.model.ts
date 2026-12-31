@@ -54,7 +54,22 @@ interface IAddressSnapshot {
   pinCode: string;
   country: string;
   geo?: { lat: number; lng: number };
+  /** Where [geo] came from. Missing on bookings made before 2027. */
+  geoSource?: GeoSource;
+  /** APPROXIMATE = only the area is known (a PIN code centre): never used to say "arrived". */
+  geoAccuracy?: GeoAccuracy;
 }
+
+export const GEO_SOURCES = ['GPS', 'MAP_PIN', 'GEOCODED', 'SAVED', 'PINCODE', 'NONE'] as const;
+export type GeoSource = (typeof GEO_SOURCES)[number];
+export const GEO_ACCURACIES = ['EXACT', 'APPROXIMATE'] as const;
+export type GeoAccuracy = (typeof GEO_ACCURACIES)[number];
+
+/** Who pays for a repeat visit: nobody, or the customer as for a new job. */
+export const BILLING_TYPES = ['NO_CHARGE', 'CHARGEABLE'] as const;
+export type BillingType = (typeof BILLING_TYPES)[number];
+
+export const CANCELLED_BY = ['CUSTOMER', 'PARTNER', 'OFFICE'] as const;
 
 // docs/09-database-architecture.md §2 "service_requests".
 export interface IServiceRequest extends Document {
@@ -118,6 +133,8 @@ export interface IServiceRequest extends Document {
   source: string;
   relatedCallId?: Types.ObjectId;
   relatedLeadId?: Types.ObjectId;
+  /** The website / phone Service Call this job was made from. */
+  registrationId?: Types.ObjectId;
   symptoms: string[];
   notes?: string;
   images: string[];
@@ -140,6 +157,24 @@ export interface IServiceRequest extends Document {
   closedAt?: Date;
   cancelledAt?: Date;
   cancelReason?: string;
+  /** On whose wish it was cancelled; a customer's change of mind is never held against the technician. */
+  cancelledBy?: (typeof CANCELLED_BY)[number];
+  // When each step happened for the person who has the job now, so times can
+  // be added up without reading the whole activity log.
+  assignedAt?: Date;
+  acceptedAt?: Date;
+  enRouteAt?: Date;
+  arrivedAt?: Date;
+  workStartedAt?: Date;
+  /** The booked time slot as real moments (from its label), for clashes and on-time arrival. */
+  slotStartAt?: Date;
+  slotEndAt?: Date;
+  /** Last position the assigned technician's phone sent for this job. */
+  lastLocation?: { lat: number; lng: number; accuracy?: number; at: Date; userId: Types.ObjectId };
+  /** Repeat visits only. */
+  billing?: BillingType;
+  /** 1 for the first repeat visit of a case, 2 for the next one… */
+  reopenAttempt?: number;
 }
 
 const serviceRequestSchema = new Schema<IServiceRequest>(
@@ -205,6 +240,8 @@ const serviceRequestSchema = new Schema<IServiceRequest>(
       pinCode: { type: String, required: true },
       country: { type: String, default: 'India' },
       geo: { type: new Schema({ lat: Number, lng: Number }, { _id: false }), required: false },
+      geoSource: { type: String, enum: GEO_SOURCES },
+      geoAccuracy: { type: String, enum: GEO_ACCURACIES },
     },
     serviceId: { type: Schema.Types.ObjectId, ref: 'Service', required: true },
     branchId: { type: Schema.Types.ObjectId, ref: 'Branch' },
@@ -219,6 +256,7 @@ const serviceRequestSchema = new Schema<IServiceRequest>(
     source: { type: String, required: true },
     relatedCallId: { type: Schema.Types.ObjectId, ref: 'Call' },
     relatedLeadId: { type: Schema.Types.ObjectId, ref: 'Lead' },
+    registrationId: { type: Schema.Types.ObjectId, ref: 'Registration' },
     symptoms: { type: [String], default: [] },
     notes: { type: String },
     images: { type: [String], default: [] },
@@ -246,6 +284,27 @@ const serviceRequestSchema = new Schema<IServiceRequest>(
     closedAt: { type: Date },
     cancelledAt: { type: Date },
     cancelReason: { type: String },
+    cancelledBy: { type: String, enum: CANCELLED_BY },
+    assignedAt: { type: Date },
+    acceptedAt: { type: Date },
+    enRouteAt: { type: Date },
+    arrivedAt: { type: Date },
+    workStartedAt: { type: Date },
+    slotStartAt: { type: Date },
+    slotEndAt: { type: Date },
+    lastLocation: {
+      type: new Schema<IServiceRequest['lastLocation']>({
+        lat: { type: Number, required: true },
+        lng: { type: Number, required: true },
+        accuracy: Number,
+        at: { type: Date, required: true },
+        userId: { type: Schema.Types.ObjectId, required: true },
+      }, { _id: false }),
+      // Only the tracking endpoint gives it out, and only while the job runs.
+      select: false,
+    },
+    billing: { type: String, enum: BILLING_TYPES },
+    reopenAttempt: { type: Number },
   },
   { timestamps: true }
 );
@@ -260,5 +319,11 @@ serviceRequestSchema.index({ customerId: 1, bookingAttemptId: 1 }, {
 serviceRequestSchema.index({ isEscalated: 1, status: 1 });
 serviceRequestSchema.index({ 'sla.dueAt': 1, 'sla.breachedAt': 1 });
 serviceRequestSchema.index({ status: 1, acceptDueAt: 1 });
+// Who is busy on a day, and performance over a period.
+serviceRequestSchema.index({ assigneeType: 1, assigneeId: 1, scheduledDate: 1 });
+serviceRequestSchema.index({ vendorTechnicianUserId: 1, status: 1 }, { partialFilterExpression: { vendorTechnicianUserId: { $type: 'objectId' } } });
+serviceRequestSchema.index({ createdAt: -1 });
+// One job per Service Call; a reopened visit is linked to the first job instead.
+serviceRequestSchema.index({ registrationId: 1 }, { unique: true, partialFilterExpression: { registrationId: { $type: 'objectId' } } });
 
 export const ServiceRequestModel = model<IServiceRequest>('ServiceRequest', serviceRequestSchema);

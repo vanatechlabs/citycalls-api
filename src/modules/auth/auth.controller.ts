@@ -14,7 +14,7 @@ import {
 import { AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { UnauthorizedError } from '../../lib/errors';
 
-function sessionMeta(req: AuthenticatedRequest, deviceName?: string, app?: 'customer') {
+function sessionMeta(req: AuthenticatedRequest, deviceName?: string, app?: authService.SignInApp) {
   return {
     device: deviceName?.trim() || req.headers['user-agent'],
     ipAddress: req.ip,
@@ -25,7 +25,7 @@ function sessionMeta(req: AuthenticatedRequest, deviceName?: string, app?: 'cust
 export async function loginHandler(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
     const { identifier, password, deviceName, app } = req.body as LoginInput;
-    const result = await authService.login(identifier, password, sessionMeta(req, deviceName, app));
+    const result = await authService.login(identifier, password, sessionMeta(req, deviceName, app), app);
     sendSuccess(res, result, 'Login successful');
   } catch (err) {
     next(err);
@@ -54,8 +54,8 @@ export async function logoutHandler(req: AuthenticatedRequest, res: Response, ne
 
 export async function otpRequestHandler(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { mobile } = req.body as OtpRequestInput;
-    await authService.requestOtp(mobile);
+    const { mobile, app } = req.body as OtpRequestInput;
+    await authService.requestOtp(mobile, app);
     sendSuccess(res, null, 'OTP sent successfully');
   } catch (err) {
     next(err);
@@ -65,7 +65,7 @@ export async function otpRequestHandler(req: AuthenticatedRequest, res: Response
 export async function otpVerifyHandler(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
     const { mobile, otp, deviceName, app } = req.body as OtpVerifyInput;
-    const result = await authService.verifyOtp(mobile, otp, sessionMeta(req, deviceName, app));
+    const result = await authService.verifyOtp(mobile, otp, sessionMeta(req, deviceName, app), app);
     sendSuccess(res, result, 'Login successful');
   } catch (err) {
     next(err);

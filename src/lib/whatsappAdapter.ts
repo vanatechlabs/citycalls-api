@@ -54,6 +54,32 @@ export function otpCopyCodeButton(otp: string): SendWhatsAppInput['buttons'] {
   return [{ type: 'button', sub_type: 'url', index: 0, parameters: [{ type: 'text', text: otp }] }];
 }
 
+/**
+ * Why a send didn't work, so a queue knows what to do next:
+ * REFUSED = AiSensy said no (campaign not live, bad number); trying again won't help.
+ * TRY_LATER = it never got through, so sending again is safe.
+ * UNKNOWN = no clear answer. It may have gone out: a second try could be a second message.
+ */
+export class WhatsAppSendError extends Error {
+  constructor(message: string, readonly outcome: 'REFUSED' | 'TRY_LATER' | 'UNKNOWN') {
+    super(message);
+    this.name = 'WhatsAppSendError';
+  }
+}
+
+const NEVER_CONNECTED = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'];
+
+function connectionProblem(error: unknown): WhatsAppSendError {
+  const code = (error as { cause?: { code?: string } }).cause?.code ?? '';
+  const message = error instanceof Error ? error.message : 'No answer from AiSensy';
+  return new WhatsAppSendError(message, NEVER_CONNECTED.includes(code) ? 'TRY_LATER' : 'UNKNOWN');
+}
+
+function outcomeOfStatus(status: number): WhatsAppSendError['outcome'] {
+  if (status === 408 || status === 504) return 'UNKNOWN';
+  return status === 429 || status >= 500 ? 'TRY_LATER' : 'REFUSED';
+}
+
 export async function sendWhatsApp(input: SendWhatsAppInput): Promise<AiSensySendResult> {
   if (!isWhatsAppEnabled()) throw new Error('AiSensy integration is disabled');
   if (!input.campaignName.trim()) throw new Error('AiSensy campaign name is required');
@@ -86,11 +112,11 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<AiSensySen
         ? { paramsFallbackValue: input.paramsFallbackValue }
         : {}),
     }),
-  });
+  }).catch((error: unknown) => { throw connectionProblem(error); });
 
   const text = await res.text().catch(() => '');
   if (!res.ok) {
-    throw new Error(`AiSensy send failed: ${res.status} ${text}`);
+    throw new WhatsAppSendError(`AiSensy send failed: ${res.status} ${text}`, outcomeOfStatus(res.status));
   }
   let response: unknown = text;
   if (text) {
@@ -100,8 +126,9 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<AiSensySen
       // AiSensy may return a plain-text acknowledgement.
     }
   }
-  if (response && typeof response === 'object' && 'success' in response && (response as { success?: unknown }).success === false) {
-    throw new Error(`AiSensy send rejected: ${text}`);
+  // AiSensy writes success as a word ("true"), not a yes/no value.
+  if (response && typeof response === 'object' && 'success' in response && String((response as { success?: unknown }).success) === 'false') {
+    throw new WhatsAppSendError(`AiSensy send rejected: ${text}`, 'REFUSED');
   }
   return { destination, response };
 }

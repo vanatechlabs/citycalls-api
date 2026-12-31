@@ -1,4 +1,4 @@
-import { connectTestDb, disconnectTestDb } from '../setup/testDb';
+import { connectTestReplicaSet, disconnectTestDb } from '../setup/testDb';
 import { UserModel } from '../../src/modules/users/users.model';
 import { CustomerModel, CustomerProductModel } from '../../src/modules/customers/customers.model';
 import { ServiceModel } from '../../src/modules/catalog/catalog.model';
@@ -24,7 +24,7 @@ describe('Reopen and Happy Call flow (real in-memory MongoDB)', () => {
   let productTypeId: string;
 
   beforeAll(async () => {
-    await connectTestDb();
+    await connectTestReplicaSet();
 
     await StatusTransitionModel.create([
       { entityType: 'SERVICE_REQUEST', fromStatus: 'PAID', toStatus: 'REOPENED', allowedRoles: ['SUPER_ADMIN'] },
@@ -83,7 +83,7 @@ describe('Reopen and Happy Call flow (real in-memory MongoDB)', () => {
       completedAt: new Date(),
     });
 
-    const result = await reopenServiceRequest(original._id.toString(), 'AC not cooling again', actor);
+    const result = await reopenServiceRequest(original._id.toString(), { reason: 'AC not cooling again' }, actor);
 
     expect(result.warrantyApplied).toBe(true);
     expect(result.reopenCount).toBe(1);
@@ -114,7 +114,7 @@ describe('Reopen and Happy Call flow (real in-memory MongoDB)', () => {
       completedAt: new Date(),
     });
 
-    const result = await reopenServiceRequest(original._id.toString(), 'Same issue', actor);
+    const result = await reopenServiceRequest(original._id.toString(), { reason: 'Same issue' }, actor);
     expect(result.warrantyApplied).toBe(false);
   });
 
@@ -130,12 +130,12 @@ describe('Reopen and Happy Call flow (real in-memory MongoDB)', () => {
       completedAt: new Date(),
     });
 
-    const first = await reopenServiceRequest(original._id.toString(), 'First recurrence', actor);
+    const first = await reopenServiceRequest(original._id.toString(), { reason: 'First recurrence' }, actor);
     expect(first.reopenCount).toBe(1);
 
     // Second-generation reopen: mark the FIRST reopen's SR as PAID so it can be reopened again.
     await ServiceRequestModel.findByIdAndUpdate(first.newServiceRequest._id, { status: 'PAID', completedAt: new Date() });
-    const second = await reopenServiceRequest(first.newServiceRequest._id.toString(), 'Second recurrence', actor);
+    const second = await reopenServiceRequest(first.newServiceRequest._id.toString(), { reason: 'Second recurrence' }, actor);
 
     // Must count against the ROOT original (2), not reset to 1 against its immediate parent.
     expect(second.reopenCount).toBe(2);
@@ -161,7 +161,7 @@ describe('Reopen and Happy Call flow (real in-memory MongoDB)', () => {
     let currentId = original._id.toString();
     let lastResult;
     for (let i = 0; i < 3; i++) {
-      lastResult = await reopenServiceRequest(currentId, `Recurrence ${i + 1}`, actor);
+      lastResult = await reopenServiceRequest(currentId, { reason: `Recurrence ${i + 1}` }, actor);
       currentId = lastResult.newServiceRequest._id.toString();
       if (i < 2) {
         await ServiceRequestModel.findByIdAndUpdate(currentId, { status: 'PAID', completedAt: new Date() });

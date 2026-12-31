@@ -1,4 +1,3 @@
-import { Types } from 'mongoose';
 import { ServiceRequestModel } from '../modules/service-requests/serviceRequests.model';
 import { AssignmentHistoryModel } from '../modules/service-requests/assignmentHistory.model';
 import { UserModel } from '../modules/users/users.model';
@@ -6,40 +5,22 @@ import { trigger } from './notifications';
 import { AccessTokenPayload } from './jwt';
 import { ConflictError, ForbiddenError, NotFoundError } from './errors';
 import { logActivity } from './auditLog';
-import { cachedAcceptMinutes, refreshVendorAppConfigCache } from '../modules/vendor-app/vendorAppConfig';
+import { refreshVendorAppConfigCache } from '../modules/vendor-app/vendorAppConfig';
 import { assertValidTransition, OFFICE_TAKEBACK_STATUSES } from './statusEngine';
+import { officeRecipients } from './jobNotifications';
+import { AWAITING_ACCEPT, acceptDueFrom, acceptWindowMinutes } from '../modules/dispatch/acceptWindow';
 import { emitServiceRequestStatusChanged } from '../realtime';
+import { followJobStatusSafely } from '../modules/customer-profiles/callBridge.service';
+import { backInQueue } from '../modules/service-requests/jobLifecycle';
 
 // A technician / vendor has a short window to accept a new job. Past it the
 // job goes back to the office (REASSIGNMENT_REQUIRED) and dispatch is told,
 // so a missed alert never leaves a customer waiting.
 
-/**
- * Minutes a field assignee has to accept: the office's value from Vendor App
- * settings, else env JOB_ACCEPT_MINUTES, else 15.
- */
-export function acceptWindowMinutes(): number {
-  const fromOffice = cachedAcceptMinutes();
-  if (fromOffice && fromOffice >= 1) return Math.min(fromOffice, 24 * 60);
-  const n = Number(process.env.JOB_ACCEPT_MINUTES);
-  return Number.isFinite(n) && n >= 1 ? Math.min(n, 24 * 60) : 15;
-}
-
-/** Statuses that still wait for the field assignee's answer. */
-export const AWAITING_ACCEPT = ['ASSIGNED_TO_EMPLOYEE', 'ASSIGNED_TO_VENDOR'] as const;
-
-export function acceptDueFrom(now = new Date()): Date {
-  return new Date(now.getTime() + acceptWindowMinutes() * 60_000);
-}
+export { AWAITING_ACCEPT, acceptDueFrom, acceptWindowMinutes };
 
 /** Preset reasons the app offers; anything else is stored as typed. */
 export const REJECT_REASONS = ['BUSY', 'TOO_FAR', 'NO_SKILL', 'NO_PARTS', 'PERSONAL', 'OTHER'] as const;
-
-async function officeRecipients(branchId?: Types.ObjectId | null) {
-  return branchId
-    ? UserModel.find({ $or: [{ branchId, role: 'BRANCH_MANAGER' }, { role: { $in: ['ADMIN', 'SUPER_ADMIN'] } }], status: 'ACTIVE' }).select('_id')
-    : UserModel.find({ role: { $in: ['ADMIN', 'SUPER_ADMIN'] }, status: 'ACTIVE' }).select('_id');
-}
 
 /**
  * After a field assignee answered (accepted or rejected): history row, and on
@@ -63,18 +44,21 @@ export async function recordAssigneeDecision(
     fromAssigneeId: sr.assigneeId,
     toAssigneeType: sr.assigneeType,
     toAssigneeId: sr.assigneeId,
+    toTechnicianUserId: sr.vendorTechnicianUserId,
     action: rejected ? 'REJECTED' : 'ACCEPTED',
     reason,
     actorId: actor.sub,
     actorRole: actor.role,
     method: 'MANUAL',
+    statusBefore: fromStatus,
+    statusAfter: toStatus,
   }).catch(error => console.error('[jobAcceptance] history failed', error));
   if (!rejected) return;
   sr.set('rejection', { reason: reason ?? 'Rejected', at: new Date(), byUserId: actor.sub });
   await sr.save();
-  for (const r of await officeRecipients(sr.branchId)) {
+  for (const userId of await officeRecipients(sr.branchId)) {
     await trigger('JOB_REJECTED', {
-      recipient: { userId: r._id.toString() },
+      recipient: { userId },
       variables: { serviceRequestId, number: sr.number, reason: reason ?? 'No reason given' },
     });
   }
@@ -109,6 +93,9 @@ export async function runAcceptDeadlineCheck(now = new Date()): Promise<{ expire
       fromAssigneeId: sr.assigneeId,
       toAssigneeType: sr.assigneeType,
       toAssigneeId: sr.assigneeId,
+      toTechnicianUserId: sr.vendorTechnicianUserId,
+      statusBefore: fromStatus,
+      statusAfter: 'REASSIGNMENT_REQUIRED',
       action: 'ESCALATED',
       reason: 'Not accepted in time (automatic)',
       // System action: attributed to whoever created the booking, flagged by method.
@@ -116,9 +103,11 @@ export async function runAcceptDeadlineCheck(now = new Date()): Promise<{ expire
       actorRole: 'ADMIN',
       method: 'RULE_ENGINE',
     }).catch(error => console.error('[jobAcceptance] history failed', error));
-    for (const r of await officeRecipients(sr.branchId)) {
+    await followJobStatusSafely(sr._id.toString());
+    await backInQueue(sr._id.toString(), 'NOT_ACCEPTED');
+    for (const userId of await officeRecipients(sr.branchId)) {
       await trigger('JOB_NOT_ACCEPTED', {
-        recipient: { userId: r._id.toString() },
+        recipient: { userId },
         variables: { serviceRequestId: sr._id.toString(), number: sr.number, minutes: String(acceptWindowMinutes()) },
       });
     }
@@ -172,9 +161,9 @@ export async function requestJobQuit(serviceRequestId: string, reason: string, a
   // Told once; asking again only updates the reason on the job.
   if (!already) {
     const who = (await UserModel.findById(actor.sub).select('name').lean())?.name ?? 'The technician';
-    for (const r of await officeRecipients(sr.branchId)) {
+    for (const userId of await officeRecipients(sr.branchId)) {
       await trigger('JOB_QUIT_REQUESTED', {
-        recipient: { userId: r._id.toString() },
+        recipient: { userId },
         variables: { serviceRequestId, number: sr.number, reason, name: who },
       });
     }
@@ -238,6 +227,9 @@ export async function decideJobQuit(serviceRequestId: string, decision: 'RELEASE
     fromAssigneeId: sr.assigneeId,
     toAssigneeType: sr.assigneeType,
     toAssigneeId: sr.assigneeId,
+    toTechnicianUserId: sr.vendorTechnicianUserId,
+    statusBefore: fromStatus,
+    statusAfter: 'REASSIGNMENT_REQUIRED',
     action: 'REJECTED',
     reason: `Quit approved: ${ask.reason}`,
     actorId: actor.sub,
@@ -249,6 +241,8 @@ export async function decideJobQuit(serviceRequestId: string, decision: 'RELEASE
     action: 'QUIT_APPROVED', module: 'service-requests', reason: officeNote ?? ask.reason,
     oldValue: { status: fromStatus }, newValue: { status: 'REASSIGNMENT_REQUIRED' },
   });
+  await followJobStatusSafely(serviceRequestId);
+  await backInQueue(serviceRequestId, 'GIVEN_BACK');
   if (fromStatus !== 'REASSIGNMENT_REQUIRED') {
     emitServiceRequestStatusChanged(serviceRequestId, { serviceRequestId, fromStatus, toStatus: 'REASSIGNMENT_REQUIRED' });
   }

@@ -1,7 +1,10 @@
-import { CustomerModel, CustomerProductModel, ConsentState } from './customers.model';
+import { Types } from 'mongoose';
+import { CityCallsCustomerModel } from '../customer-profiles/customerProfile.model';
+import { mobileKeysOf, normalizePhone, recordCustomerContact } from '../customer-profiles/customerProfile.sync';
+import { CustomerModel, CustomerProductModel, ConsentState, ICustomer } from './customers.model';
 import { ServiceRequestModel } from '../service-requests/serviceRequests.model';
 import { UserModel } from '../users/users.model';
-import { NotFoundError } from '../../lib/errors';
+import { ConflictError, NotFoundError } from '../../lib/errors';
 import { buildPaginationMeta } from '../../lib/apiResponse';
 import { logActivity } from '../../lib/auditLog';
 import { AccessTokenPayload } from '../../lib/jwt';
@@ -17,8 +20,9 @@ interface ListParams {
   vertical?: string;
 }
 
-export async function listCustomers(params: ListParams) {
-  const filter: Record<string, unknown> = {};
+// `ownerUserId`: an app customer, who only ever gets their own record.
+export async function listCustomers(params: ListParams, ownerUserId?: string) {
+  const filter: Record<string, unknown> = ownerUserId ? { userId: ownerUserId } : {};
   if (params.customerType) filter.customerType = params.customerType;
   if (params.blacklisted !== undefined) filter.blacklisted = params.blacklisted;
   if (params.tag) filter.tags = params.tag;
@@ -30,10 +34,10 @@ export async function listCustomers(params: ListParams) {
     filter._id = { $in: customerIds };
   }
   if (params.q) {
-    filter.$or = [
-      { name: { $regex: params.q, $options: 'i' } },
-      { 'contacts.mobile': { $regex: params.q, $options: 'i' } },
-    ];
+    // What was typed is text, not a pattern ("+91…" used to fail here).
+    const rx = { $regex: escapeRegex(params.q.trim()), $options: 'i' };
+    const mobile = normalizePhone(params.q);
+    filter.$or = [{ name: rx }, { 'contacts.mobile': rx }, ...(mobile ? [{ mobileKeys: mobile }] : [])];
   }
 
   const skip = (params.page - 1) * params.limit;
@@ -50,13 +54,13 @@ export async function getCustomer(id: string) {
   return customer;
 }
 export async function findOrCreateOwnCustomer(userId: string) {
-  let customer = await CustomerModel.findOne({ userId });
+  let customer: ICustomer | null = await CustomerModel.findOne({ userId });
   if (customer) return customer;
 
   const user = await UserModel.findById(userId);
   if (!user) throw new NotFoundError('User not found');
 
-  customer = await CustomerModel.findOne({ 'contacts.mobile': user.mobile });
+  customer = (await findCustomersByMobile(user.mobile))[0] ?? null;
   if (customer) {
     if (!customer.userId) {
       customer.userId = user._id;
@@ -72,6 +76,58 @@ export async function findOrCreateOwnCustomer(userId: string) {
   });
 }
 
+/**
+ * Customers with this mobile, however it was typed. An app login comes first,
+ * then those whose main number it is, then the oldest record.
+ */
+export async function findCustomersByMobile(rawMobile: string): Promise<ICustomer[]> {
+  const mobile = normalizePhone(rawMobile);
+  // `contacts.mobile` as well: older records get their mobileKeys from a migration.
+  const found = await CustomerModel.find({ $or: [{ 'contacts.mobile': rawMobile }, ...(mobile ? [{ mobileKeys: mobile }, { 'contacts.mobile': mobile }] : [])] }).sort({ createdAt: 1 }).limit(20);
+  const rank = (c: ICustomer) => (c.userId ? 0 : 2) + (mobileKeysOf(c.contacts)[0] === mobile ? 0 : 1);
+  return found.sort((a, b) => rank(a) - rank(b));
+}
+
+export interface NewCustomerDetails {
+  name: string;
+  email?: string;
+  address?: { line1: string; line2?: string; landmark?: string; city: string; state: string; pinCode: string };
+}
+
+/**
+ * The customer with this mobile, or a new one made from [details]. Two people
+ * doing this at once for the same number get the same record: the id is put
+ * aside on the number's profile first, and only one record can have it.
+ */
+export async function findOrCreateCustomerByMobile(rawMobile: string, details: NewCustomerDetails): Promise<{ customer: ICustomer; created: boolean }> {
+  const mobile = normalizePhone(rawMobile);
+  if (!mobile) throw new ConflictError('The mobile number is not a valid 10-digit number. Correct it first.', 'INVALID_MOBILE');
+  const [known] = await findCustomersByMobile(mobile);
+  if (known) return { customer: known, created: false };
+
+  const address = details.address;
+  await recordCustomerContact({
+    phone: mobile, name: details.name, email: details.email, address: address?.line1, city: address?.city, state: address?.state, pincode: address?.pinCode,
+    at: new Date(), source: 'CRM', origin: 'CRM',
+  });
+  await CityCallsCustomerModel.updateOne({ phone: mobile, newCustomerId: { $exists: false } }, { $set: { newCustomerId: new Types.ObjectId() } });
+  const profile = await CityCallsCustomerModel.findOne({ phone: mobile }).select('+newCustomerId').orFail();
+  const _id = profile.newCustomerId;
+  try {
+    const customer = await CustomerModel.create({
+      _id,
+      name: details.name.trim() || 'Customer',
+      email: details.email,
+      contacts: [{ name: details.name, mobile, isPrimary: true }],
+      ...(address ? { addresses: [{ ...address, isDefault: true }] } : {}),
+    });
+    return { customer, created: true };
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+    return { customer: await CustomerModel.findById(_id).orFail(), created: false };
+  }
+}
+
 // Duplicate detection per docs/04-modules-and-feature-list.md M5 — matches on mobile
 // (authoritative), or name/GSTIN/business-name similarity (suggestion only, never auto-merge).
 export async function findDuplicates(data: {
@@ -81,13 +137,77 @@ export async function findDuplicates(data: {
   name?: string;
 }) {
   const or: Record<string, unknown>[] = [];
-  if (data.mobile) or.push({ 'contacts.mobile': data.mobile });
+  if (data.mobile) {
+    or.push({ 'contacts.mobile': data.mobile });
+    const mobile = normalizePhone(data.mobile);
+    if (mobile) or.push({ mobileKeys: mobile });
+  }
   if (data.gstin) or.push({ gstin: data.gstin });
   if (data.businessName) or.push({ businessName: { $regex: `^${escapeRegex(data.businessName)}$`, $options: 'i' } });
   if (data.name) or.push({ name: { $regex: `^${escapeRegex(data.name)}$`, $options: 'i' } });
 
   if (or.length === 0) return [];
   return CustomerModel.find({ $or: or }).limit(10);
+}
+
+const plainName = (name: string) => name.toLowerCase().replace(/^(mr|mrs|ms|dr|shri|smt)\.? /, '').replace(/[^a-z0-9\u0900-\u097f ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const plainAddress = (address = '') => address.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+/** "Rahul Sharma" and "Rahul S" or "Rahulsharma" look alike; "Rahul Sharma" and "Rahul Verma" don't. */
+export function namesLookAlike(a: string, b: string): boolean {
+  const [x, y] = [plainName(a), plainName(b)];
+  if (!x || !y) return false;
+  if (x.replace(/ /g, '') === y.replace(/ /g, '')) return true;
+  const [xs, ys] = [x.split(' '), y.split(' ')];
+  if (xs[0] !== ys[0] || xs[0].length < 3) return false;
+  const [lastX, lastY] = [xs.slice(1).join(' '), ys.slice(1).join(' ')];
+  return !lastX || !lastY || lastX.startsWith(lastY) || lastY.startsWith(lastX);
+}
+
+// An email typed for this many people is a placeholder, not a match.
+const SHARED_EMAIL_LIMIT = 5;
+
+export interface PossibleDuplicate {
+  _id: string;
+  customerCode: string;
+  name: string;
+  email?: string;
+  city?: string;
+  contacts: { mobile: string }[];
+  reasons: string[];
+}
+
+/**
+ * People who may be the same person as this customer under another mobile:
+ * the same email, or a like-looking name at the same pincode. Only ever shown
+ * to a person to judge; nothing joins two customers on its own.
+ */
+export async function findPossibleDuplicatesOf(key: string): Promise<PossibleDuplicate[]> {
+  const phone = normalizePhone(key);
+  const customer = await CityCallsCustomerModel.findOne({ deletedAt: null, ...(phone ? { phone } : { customerCode: key.trim().toUpperCase() }) }).lean();
+  if (!customer) throw new NotFoundError('Customer not found');
+  const others = { _id: { $ne: customer._id }, deletedAt: null };
+  const [byEmail, nearby] = await Promise.all([
+    customer.email ? CityCallsCustomerModel.find({ ...others, email: customer.email }).limit(SHARED_EMAIL_LIMIT + 1).lean() : [],
+    customer.pincode && plainName(customer.name).length >= 3
+      ? CityCallsCustomerModel.find({ ...others, pincode: customer.pincode, name: { $regex: escapeRegex(plainName(customer.name).split(' ')[0]), $options: 'i' } }).limit(100).lean()
+      : [],
+  ]);
+  const found = new Map<string, PossibleDuplicate>();
+  const add = (other: (typeof nearby)[number], reason: string) => {
+    const row = found.get(other.phone) ?? {
+      _id: String(other._id), customerCode: other.customerCode, name: other.name, email: other.email, city: other.city, contacts: [{ mobile: other.phone }], reasons: [],
+    };
+    row.reasons.push(reason);
+    found.set(other.phone, row);
+  };
+  if (byEmail.length <= SHARED_EMAIL_LIMIT) for (const other of byEmail) add(other, 'Same email');
+  for (const other of nearby) {
+    if (!namesLookAlike(customer.name, other.name)) continue;
+    const sameAddress = !!customer.address && plainAddress(customer.address) === plainAddress(other.address);
+    add(other, sameAddress ? 'Similar name and same address' : 'Similar name and same pincode');
+  }
+  return [...found.values()].sort((a, b) => b.reasons.length - a.reasons.length).slice(0, 10);
 }
 
 function escapeRegex(value: string): string {

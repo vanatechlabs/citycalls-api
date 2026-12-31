@@ -5,7 +5,9 @@ import { paramAsString, sendSuccess } from '../../lib/apiResponse';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission, ScopedRequest } from '../../middleware/permission.middleware';
 import { validate } from '../../middleware/validate.middleware';
+import { CUSTOMER_ORIGINS } from './customerProfile.model';
 import * as service from './customerProfile.service';
+import { officeOnly } from './requestAccess';
 
 // Customer Section (All Customers + customer profile) and the admin top
 // bar's customer search. Profiles are kept up to date by the Service Call /
@@ -35,6 +37,7 @@ const filterFields = {
   to: day.optional(),
   dateField: z.enum(['lastSeenAt', 'firstSeenAt']).default('lastSeenAt'),
   website: z.enum(service.CUSTOMER_WEBSITES).optional(),
+  source: z.enum(CUSTOMER_ORIGINS).optional(),
 };
 
 export const statusCountsQuerySchema = z.object(filterFields).refine(validRange, rangeError);
@@ -60,7 +63,7 @@ export const customerStatusSchema = z.object({
   registrationId: z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid call').optional(),
 }).strict();
 
-const canView = [authMiddleware, requirePermission('customers', 'view')];
+const canView = [authMiddleware, requirePermission('customers', 'view'), officeOnly];
 
 router.get(`${BASE}/search`, ...canView, validate(searchQuerySchema, 'query'), handle(async (req, res) => {
   const { q } = req.query as unknown as z.infer<typeof searchQuerySchema>;
@@ -96,14 +99,14 @@ router.get(`${BASE}/:key`, ...canView, handle(async (req, res) => {
 
 // All Customers → Status: moves the customer's latest Service Call (same
 // permission as moving a call from the Service Call Section).
-router.patch(`${BASE}/:key/status`, authMiddleware, requirePermission('customers', 'edit'), validate(customerStatusSchema), handle(async (req, res) => {
+router.patch(`${BASE}/:key/status`, authMiddleware, requirePermission('customers', 'edit'), officeOnly, validate(customerStatusSchema), handle(async (req, res) => {
   const actor = await resolveActor(req.user?.sub);
   const body = req.body as z.infer<typeof customerStatusSchema>;
   sendSuccess(res, await service.setCustomerStatus(paramAsString(req.params.key), body, actor), 'Customer status updated');
 }));
 
 // Removes the profile from All Customers; their calls / enquiries stay.
-router.delete(`${BASE}/:key`, authMiddleware, requirePermission('customers', 'edit'), handle(async (req, res) => {
+router.delete(`${BASE}/:key`, authMiddleware, requirePermission('customers', 'edit'), officeOnly, handle(async (req, res) => {
   const actor = await resolveActor(req.user?.sub);
   await service.deleteCustomer(paramAsString(req.params.key), actor);
   sendSuccess(res, null, 'Customer removed from All Customers');

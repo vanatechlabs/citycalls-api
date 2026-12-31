@@ -1,4 +1,5 @@
 import { Schema, model, Document, Types } from 'mongoose';
+import { linkCustomerRecord, mobileKeysOf } from '../customer-profiles/customerProfile.sync';
 
 // docs/09-database-architecture.md §2 "customers" / "customer_products".
 export const CONSENT_STATES = ['GRANTED', 'REVOKED', 'NOT_ASKED'] as const;
@@ -50,6 +51,8 @@ export interface ICustomer extends Document {
   // stale/invalid tokens returned by FCM just fail silently per-token rather
   // than failing the whole notification.
   fcmTokens: string[];
+  /** Mobiles in `contacts` as plain 10 digits, main one first: what customers are matched and searched by. */
+  mobileKeys?: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -94,6 +97,7 @@ const customerSchema = new Schema<ICustomer>(
     blacklisted: { type: Boolean, default: false },
     duplicateOfCustomerId: { type: Schema.Types.ObjectId, ref: 'Customer' },
     fcmTokens: { type: [String], default: [] },
+    mobileKeys: { type: [String], default: undefined, select: false },
   },
   { timestamps: true }
 );
@@ -101,6 +105,29 @@ const customerSchema = new Schema<ICustomer>(
 customerSchema.index({ 'contacts.mobile': 1 });
 customerSchema.index({ 'addresses.pinCode': 1 });
 customerSchema.index({ name: 'text' });
+customerSchema.index({ mobileKeys: 1 });
+
+customerSchema.pre('save', function () {
+  if (this.isNew || this.isModified('contacts')) this.mobileKeys = mobileKeysOf(this.contacts);
+  this.$locals.isNewCustomer = this.isNew;
+});
+// updateCustomer replaces the contacts with findByIdAndUpdate.
+customerSchema.pre('findOneAndUpdate', function () {
+  const update = this.getUpdate() as Record<string, unknown> | null;
+  const contacts = (update?.contacts ?? (update?.$set as Record<string, unknown> | undefined)?.contacts) as ICustomer['contacts'] | undefined;
+  if (contacts) this.set({ mobileKeys: mobileKeysOf(contacts) });
+});
+// All Customers lists app and office customers too, so their profile follows
+// the record. Never fails the save that triggered it.
+customerSchema.post('save', async function (customer) {
+  await linkCustomerRecord(customer, { isNew: !!customer.$locals.isNewCustomer });
+});
+customerSchema.post('findOneAndUpdate', async function (customer: ICustomer | null) {
+  const update = this.getUpdate() as Record<string, unknown> | null;
+  const set = { ...update, ...(update?.$set as Record<string, unknown> | undefined) };
+  // A push token or consent change says nothing new about who they are.
+  if (customer?._id && ['contacts', 'name', 'email', 'userId', 'addresses'].some((field) => field in set)) await linkCustomerRecord(customer);
+});
 
 export const CustomerModel = model<ICustomer>('Customer', customerSchema);
 

@@ -3,6 +3,7 @@ import { InvoiceModel } from './invoices.model';
 import { ProformaInvoiceModel } from './proformaInvoices.model';
 import { ServiceRequestModel } from '../service-requests/serviceRequests.model';
 import { assertFinanceAccess, assertFinanceStaff, financeFilter } from './financeAccess';
+import { assertVisitCanBeBilled } from './freeVisit';
 import { EstimateModel } from './estimates.model';
 import { BranchModel } from '../organization/organization.model';
 import { CustomerModel } from '../customers/customers.model';
@@ -87,6 +88,7 @@ export async function createEstimate(input: CreateEstimateInput, actor: AccessTo
   if (bookingLines.length) input.items = [...bookingLines, ...input.items];
   const { branchState, customerState } = await resolveGstStates(input.branchId, input.customerId);
   const totals = await computeDocumentTotals(input.items, input.discount ?? 0, branchState, customerState);
+  await assertVisitCanBeBilled(input.serviceRequestId, totals.total);
 
   const number = await getNextNumber('ESTIMATE', input.branchId);
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DATA_SCOPES } from './users.types';
+import { mobile } from '../onboarding/partner.validation';
 
 // Not z.enum(ROLES) — a role can also be a custom role slug (customRoles.model.ts).
 // Real validity (built-in ROLES OR an existing CustomRole) is checked in
@@ -15,7 +16,7 @@ const communicationConsentSchema = z.object({
 export const createUserSchema = z.object({
   name: z.string().min(2),
   email: z.string().email().optional(),
-  mobile: z.string().min(10),
+  mobile,
   password: z.string().min(8, 'Password must be at least 8 characters'),
   role: roleSchema,
   branchId: z.string().optional(),
@@ -43,7 +44,9 @@ export const listUsersQuerySchema = z.object({
   role: roleSchema.optional(),
   branchId: z.string().optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
-  q: z.string().optional(),
+  /** Everyone who works with us; customers live in the same collection. */
+  staff: z.preprocess((v) => (v === 'true' ? true : v === 'false' ? false : v), z.boolean().optional()),
+  q: z.string().trim().max(80).optional(),
 });
 
 export const rolePermissionRoleParamSchema = z.object({

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Types } from 'mongoose';
 import { PUSH_AUDIENCES, PUSH_CAMPAIGN_STATUSES, PUSH_REPEATS } from './pushCampaigns.model';
+import { PARTNER_EVENTS } from '../partner-notifications/partnerMessages';
 import { NOTIFICATION_AUDIENCES, NOTIFICATION_CHANNELS, NOTIFICATION_STATUSES } from './notificationTemplates.model';
 
 // GET /notifications/unread-count — one notification event is stored once
@@ -51,6 +52,25 @@ export const createPushCampaignSchema = z.object({
 export const firebaseKeySchema = z.object({
   serviceAccount: z.string().trim().min(2, 'Upload the key file').max(20_000, 'This file is too big to be a Firebase key'),
 });
+
+// Notifications → Templates. Anything else sent along is dropped.
+export const updateTemplateSchema = z.object({
+  bodyTemplate: z.string().trim().min(1, 'Write the message').max(20_000).optional(),
+  subjectTemplate: z.string().max(300).optional(),
+  active: z.boolean().optional(),
+  // The exact name of the live API campaign in AiSensy; empty = not set up.
+  campaignName: z.string().trim().max(100, 'Keep the campaign name under 100 characters').nullable().optional(),
+});
+
+export const partnerMessageLogQuerySchema = z.object({
+  event: z.enum(PARTNER_EVENTS).optional(),
+  status: z.enum(NOTIFICATION_STATUSES).optional(),
+  q: z.string().trim().max(60).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const recordIdSchema = z.object({ id: z.string().refine((v) => Types.ObjectId.isValid(v), 'Invalid id') });
 
 export const listPushCampaignsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

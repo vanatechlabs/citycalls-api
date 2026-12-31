@@ -3,7 +3,7 @@ import { Schema, model, Document } from 'mongoose';
 // Short-lived OTP for customer-app login — docs/manish/04-authentication-and-rbac-plan.md §1,
 // docs/17-security-and-audit.md §4 (rate-limited).
 export interface IOtp extends Document {
-  purpose: 'LOGIN' | 'COMPLETION';
+  purpose: 'LOGIN' | 'COMPLETION' | 'BANK_CHANGE';
   serviceRequestId?: string;
   mobile: string;
   otpHash: string;
@@ -15,7 +15,7 @@ export interface IOtp extends Document {
 
 const otpSchema = new Schema<IOtp>(
   {
-    purpose: { type: String, enum: ['LOGIN', 'COMPLETION'], default: 'LOGIN', required: true },
+    purpose: { type: String, enum: ['LOGIN', 'COMPLETION', 'BANK_CHANGE'], default: 'LOGIN', required: true },
     serviceRequestId: { type: String },
     mobile: { type: String, required: true },
     otpHash: { type: String, required: true },

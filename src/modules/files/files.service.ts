@@ -1,5 +1,6 @@
 import { FileModel, FileCategory } from './files.model';
-import { NotFoundError } from '../../lib/errors';
+import { NotFoundError, ValidationError } from '../../lib/errors';
+import { isPrivateEntity } from './privateFiles';
 import {
   isCloudinaryEnabled,
   getCloudinarySignedParams,
@@ -7,6 +8,7 @@ import {
   deleteLocalFile,
   deleteCloudinaryFile,
   assertFileAllowed,
+  documentTypeOf,
 } from '../../lib/fileStorage';
 import { logActivity } from '../../lib/auditLog';
 import { AccessTokenPayload } from '../../lib/jwt';
@@ -20,7 +22,8 @@ interface SignedUploadInput {
 // Per docs/10-api-standards.md §9: signed-upload flow when Cloudinary is
 // enabled, falls back to a direct-upload endpoint reference otherwise.
 export function requestSignedUpload(input: SignedUploadInput) {
-  if (isCloudinaryEnabled()) {
+  // A Cloudinary link opens for anyone who has it, so private papers never go there.
+  if (isCloudinaryEnabled() && !isPrivateEntity(input.entityType)) {
     return getCloudinarySignedParams(input.entityType, input.entityId, input.category);
   }
   return { mode: 'LOCAL' as const, uploadUrl: '/api/v1/files/upload' };
@@ -68,8 +71,12 @@ interface DirectUploadInput extends SignedUploadInput {
 
 export async function uploadLocal(input: DirectUploadInput, actor: AccessTokenPayload) {
   assertFileAllowed(input.category, input.mimeType, input.buffer.length);
+  const isPrivate = isPrivateEntity(input.entityType);
+  if (isPrivate && documentTypeOf(input.buffer) !== input.mimeType) {
+    throw new ValidationError([{ field: 'file', code: 'FILE_TYPE_NOT_ALLOWED', message: 'Send a photo (JPG or PNG) or a PDF.' }]);
+  }
 
-  const saved = saveLocalFile(input.entityType, input.entityId, input.category, input.originalName, input.buffer);
+  const saved = saveLocalFile(input.entityType, input.entityId, input.category, input.originalName, input.buffer, isPrivate);
 
   const file = await FileModel.create({
     category: input.category,
@@ -143,4 +150,18 @@ export async function listFiles(params: ListFilesParams) {
   };
   if (params.category) filter.category = params.category;
   return FileModel.find(filter).sort({ createdAt: -1 });
+}
+
+/** A portrait customers may see. It must have been uploaded as one: an ID proof can never be shown as a photo. */
+export async function assertPublicPhoto(fileId: string | undefined, entityType: string, uploadedBy?: string): Promise<void> {
+  if (!fileId) return;
+  const ok = await FileModel.exists({ _id: fileId, entityType, category: 'PROFILE_IMAGE', ...(uploadedBy ? { uploadedBy } : {}), deletedAt: { $exists: false } });
+  if (!ok) throw new ValidationError([{ field: 'profilePhotoFileId', code: 'PHOTO_NOT_FOUND', message: 'The photo could not be used. Please upload it again.' }]);
+}
+
+/** File id → address of the picture. */
+export async function fileUrls(fileIds: unknown[]): Promise<Map<string, string>> {
+  const ids = fileIds.filter(Boolean);
+  const files = ids.length ? await FileModel.find({ _id: { $in: ids }, deletedAt: { $exists: false } }).select('url').lean() : [];
+  return new Map(files.map((f) => [String(f._id), f.url]));
 }

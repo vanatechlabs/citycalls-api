@@ -11,3 +11,11 @@ export async function checkAreaHandler(req: ScopedRequest, res: Response, next: 
     next(err);
   }
 }
+
+export async function pincodeInfoHandler(req: ScopedRequest, res: Response, next: NextFunction) {
+  try {
+    sendSuccess(res, await geoService.getPincodeInfo(paramAsString(req.params.pincode)), 'Pincode details');
+  } catch (err) {
+    next(err);
+  }
+}

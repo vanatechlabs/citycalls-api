@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { COMPLETION_PROOF_TYPES } from './serviceVisits.model';
+import { FIELD_PROOF_TYPES } from './serviceVisits.model';
 
 // Name and price come from the PART master (lib/partCatalog.ts); anything
 // the app sends for them is ignored. Only the part and quantity are chosen.
@@ -31,7 +31,7 @@ export const updateWorkSchema = z.object({
 
 export const completeVisitSchema = z.object({
   completionProof: z.object({
-    type: z.enum(COMPLETION_PROOF_TYPES),
+    type: z.enum(FIELD_PROOF_TYPES),
     value: z.string().optional(),
     url: z.string().optional(),
   }),

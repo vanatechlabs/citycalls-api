@@ -40,10 +40,20 @@ import auditRoutes from './modules/audit/audit.routes';
 import searchRoutes from './modules/search/search.routes';
 import geoRoutes from './modules/geo/geo.routes';
 import complaintsRoutes from './modules/complaints/complaints.routes';
+import dispatchRoutes from './modules/dispatch/dispatch.routes';
+import performanceRoutes from './modules/performance/performance.routes';
+import skillsRoutes from './modules/skills/skills.routes';
+import onboardingRoutes from './modules/onboarding/onboarding.routes';
+import payoutsRoutes from './modules/payouts/payouts.routes';
+import timeSlotsRoutes from './modules/time-slots/timeSlots.routes';
+import customerWorkspaceRoutes from './modules/customer-profiles/customerWorkspace.routes';
+import { superAdminDeleteGuard } from './middleware/superAdminDelete.middleware';
 import appointmentSlotsRoutes from './modules/appointment-slots/appointmentSlots.routes';
 import customerAppHomeBannerRoutes from './modules/customer-app/home-banners/homeBanner.routes';
 import customerAppSalonBannerRoutes from './modules/customer-app/salon-banners/salonBanner.routes';
 import customerAppHelpNowBannerRoutes from './modules/customer-app/helpnow-banners/helpNowBanner.routes';
+import setupRoutes from './modules/setup/setup.routes';
+import appContentRoutes from './modules/app-content/appContent.routes';
 import customerAppStorefrontRoutes from './modules/customer-app/storefront/storefront.routes';
 import cityCallsHomeHeroRoutes from './modules/websites/city-calls/home-page/hero-carousel/heroSlide.routes';
 import cityCallsHomeOffersRoutes from './modules/websites/city-calls/home-page/offers/offers.routes';
@@ -89,6 +99,8 @@ import cityCallsSocialLinksRoutes from './modules/websites/city-calls/social-lin
 import cityCallsFooterRoutes from './modules/websites/city-calls/footer/footer.routes';
 import cityCallsSeoFileRoutes from './modules/websites/city-calls/seo-files/seoFile.routes';
 
+import connectionsRoutes from './modules/config/connections.routes';
+
 export function createApp(): Application {
   const app = express();
   app.set('trust proxy', 1);
@@ -103,6 +115,8 @@ export function createApp(): Application {
     })
   );
   app.use('/api/v1/app-payments/webhook', express.raw({ type: 'application/json', limit: '256kb' }), gatewayWebhook);
+  // Signed over the exact bytes, so these must stay unparsed (partner-notifications/deliveryReports.ts).
+  app.use('/api/v1/webhooks/aisensy', express.raw({ type: 'application/json', limit: '256kb' }));
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
   app.use(requestIdMiddleware);
@@ -117,13 +131,18 @@ export function createApp(): Application {
 
   // Menu Access: blocks changes behind menus a user wasn't given.
   app.use('/api/v1', menuAccessGuard);
+  // Only a Super Admin deletes business records, whatever a role grants.
+  app.use('/api/v1', superAdminDeleteGuard);
   app.use('/api/v1/auth', authRoutes);
   app.use('/api/v1', usersRoutes);
   app.use('/api/v1', organizationRoutes);
   app.use('/api/v1', configRoutes);
+  app.use('/api/v1', connectionsRoutes);
   app.use('/api/v1', employeesRoutes);
   app.use('/api/v1', vendorsRoutes);
   app.use('/api/v1', customersRoutes);
+  // Before the profile routes: '/customer-profiles/:key' would swallow these.
+  app.use('/api/v1', customerWorkspaceRoutes);
   app.use('/api/v1', customerProfilesRoutes);
   app.use('/api/v1', catalogRoutes);
   app.use('/api/v1', callsRoutes);
@@ -151,10 +170,18 @@ export function createApp(): Application {
   app.use('/api/v1', geoRoutes);
   app.use('/api/v1', complaintsRoutes);
   app.use('/api/v1', appointmentSlotsRoutes);
+  app.use('/api/v1', timeSlotsRoutes);
+  app.use('/api/v1', dispatchRoutes);
+  app.use('/api/v1', performanceRoutes);
+  app.use('/api/v1', skillsRoutes);
+  app.use('/api/v1', onboardingRoutes);
+  app.use('/api/v1', payoutsRoutes);
   app.use('/api/v1', customerAppHomeBannerRoutes);
   app.use('/api/v1', customerAppSalonBannerRoutes);
   app.use('/api/v1', customerAppHelpNowBannerRoutes);
   app.use('/api/v1', customerAppStorefrontRoutes);
+  app.use('/api/v1', setupRoutes);
+  app.use('/api/v1', appContentRoutes);
   app.use('/api/v1', cityCallsHomeHeroRoutes);
   app.use('/api/v1', cityCallsHomeOffersRoutes);
   app.use('/api/v1', cityCallsHomeFeaturesRoutes);

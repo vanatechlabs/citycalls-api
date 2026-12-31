@@ -7,6 +7,7 @@ import {
   reassignHappyCallSchema,
   listHappyCallsQuerySchema,
   listReopenRequestsQuerySchema,
+  approveReopenRequestSchema,
   rejectReopenRequestSchema,
 } from './happyCalls.validation';
 import * as ctrl from './happyCalls.controller';
@@ -19,7 +20,7 @@ router.patch('/happy-calls/:id/outcome', authMiddleware, requirePermission('happ
 router.patch('/happy-calls/:id/reassign', authMiddleware, requirePermission('happyCalls', 'edit'), validate(reassignHappyCallSchema), ctrl.reassignHappyCallHandler);
 
 router.get('/reopen-requests', authMiddleware, requirePermission('happyCalls', 'view'), validate(listReopenRequestsQuerySchema, 'query'), ctrl.listReopenRequestsHandler);
-router.patch('/reopen-requests/:id/approve', authMiddleware, requirePermission('happyCalls', 'edit'), ctrl.approveReopenRequestHandler);
+router.patch('/reopen-requests/:id/approve', authMiddleware, requirePermission('happyCalls', 'edit'), validate(approveReopenRequestSchema), ctrl.approveReopenRequestHandler);
 router.patch('/reopen-requests/:id/reject', authMiddleware, requirePermission('happyCalls', 'edit'), validate(rejectReopenRequestSchema), ctrl.rejectReopenRequestHandler);
 
 export default router;

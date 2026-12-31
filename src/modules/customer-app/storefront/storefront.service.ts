@@ -2,6 +2,9 @@ import mongoose from 'mongoose';
 import { ConflictError, NotFoundError } from '../../../lib/errors';
 import { IStorefrontTheme, StorefrontConfigModel, StorefrontThemeModel, STORE_THEME_COLOR_KEYS } from './storefront.model';
 import type { SceneClip, ThemeGraphics } from './themeGraphics';
+import { publicCategories } from './appCategories.service';
+import { DEFAULT_CATEGORY_LAYOUT, tabsWithHeadline } from './homeText';
+import { fullColors } from './themeBases';
 
 type ThemeInput = Partial<Pick<IStorefrontTheme, 'key' | 'name' | 'base' | 'header' | 'colors' | 'eyebrow' | 'effects' | 'items' | 'graphics' | 'graphicsClip' | 'festive' | 'isDefault' | 'active' | 'priority'>> & {
   startsAt?: Date | null;
@@ -38,10 +41,15 @@ export async function getStorefrontConfig() {
 
 export async function updateStorefrontConfig(data: Record<string, unknown> & { version: number }, actorId?: string) {
   await loadConfig();
-  const { version, navBubble, ...changes } = data;
-  const update: Record<string, unknown> = { $set: { ...changes, ...(actorId ? { updatedBy: actorId } : {}) }, $inc: { version: 1 } };
-  if (navBubble === null) update.$unset = { navBubble: 1 };
-  else if (navBubble !== undefined) (update.$set as Record<string, unknown>).navBubble = navBubble;
+  const { version, ...changes } = data;
+  // null = back to what the app shows by itself.
+  const cleared = Object.keys(changes).filter((key) => changes[key] === null);
+  const set = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== null && value !== undefined));
+  const update: Record<string, unknown> = {
+    $set: { ...set, ...(actorId ? { updatedBy: actorId } : {}) },
+    $inc: { version: 1 },
+    ...(cleared.length ? { $unset: Object.fromEntries(cleared.map((key) => [key, 1])) } : {}),
+  };
   const saved = await StorefrontConfigModel.findOneAndUpdate({ key: 'default', version }, update, { new: true, runValidators: true });
   if (!saved) throw new ConflictError('Someone else changed the storefront. Reload to see their changes.', 'STALE_VERSION');
   return saved;
@@ -140,12 +148,13 @@ export function phoneGraphics(clip: SceneClip, graphics: ThemeGraphics) {
 
 /** The JSON shape the customer app's StoreTheme.fromJson reads. */
 function themeJson(theme: IStorefrontTheme) {
-  const colors = Object.fromEntries(STORE_THEME_COLOR_KEYS.flatMap((key) => (theme.colors?.[key] ? [[key, theme.colors[key]]] : [])));
+  const full = fullColors(theme.toObject());
+  const colors = Object.fromEntries(STORE_THEME_COLOR_KEYS.flatMap((key) => (full.colors?.[key] ? [[key, full.colors[key]]] : [])));
   return {
     id: theme.key,
     name: theme.name,
     base: theme.base,
-    ...(theme.header?.length ? { header: theme.header } : {}),
+    ...(full.header?.length ? { header: full.header } : {}),
     ...colors,
     eyebrow: theme.eyebrow ?? null,
     effects: theme.effects ?? [],
@@ -160,18 +169,21 @@ function themeJson(theme: IStorefrontTheme) {
 /**
  * Everything the customer app needs to draw its storefront, in one cached
  * response: themes (the everyday one, brand looks and any scheduled for the
- * next few weeks), tabs/sections the admin changed, and checkout rules.
+ * next few weeks), tabs/sections the admin changed, the headline, the live
+ * category list, and checkout rules.
  * Festivals only come from here — the app's built-in calendar is switched off.
  */
 export async function getPublicStorefront(now = new Date()) {
-  const [config, themes] = await Promise.all([
+  const [config, categories, themes] = await Promise.all([
     StorefrontConfigModel.findOne({ key: 'default' }).lean(),
+    publicCategories(),
     StorefrontThemeModel.find({ active: true, $or: [{ endsAt: { $exists: false } }, { endsAt: { $gt: now } }] }).sort({ priority: -1, startsAt: 1 }),
   ]);
   const horizon = new Date(now.getTime() + LOOKAHEAD_MS);
   const everyday = themes.find((theme) => theme.isDefault);
   const scheduled = themes.filter((theme) => !theme.isDefault && theme.startsAt && theme.endsAt && theme.startsAt < horizon);
   const unscheduled = themes.filter((theme) => !theme.startsAt);
+  const tabs = tabsWithHeadline(config?.tabs ?? [], config?.homeText);
   return {
     version: config?.version ?? 1,
     updatedAt: (config?.updatedAt ?? null),
@@ -179,10 +191,14 @@ export async function getPublicStorefront(now = new Date()) {
     themes: unscheduled.map(themeJson),
     festivals: scheduled.map(themeJson),
     autoFestivals: false,
-    ...(config?.tabs?.length ? { tabs: config.tabs } : {}),
+    ...(tabs.length ? { tabs } : {}),
     ...(config?.searchHints?.length ? { searchHints: config.searchHints } : {}),
     ...(config?.navBubble ? { navBubble: config.navBubble } : {}),
     autoCategoryTabs: config?.autoCategoryTabs ?? true,
+    ...(config?.homeText ? { homeText: config.homeText } : {}),
+    categories,
+    categoryLayout: config?.categoryLayout ?? DEFAULT_CATEGORY_LAYOUT,
+    allTabCategories: config?.allTabCategories ?? true,
     checkout: { ...DEFAULT_CHECKOUT, ...(config?.checkout ?? {}) },
     serverTime: now.toISOString(),
   };

@@ -1,12 +1,13 @@
 import { z } from 'zod';
-import { KYC_ITEMS, KYC_STATUSES } from '../vendors/vendors.model';
+import { ALL_KYC_ITEMS, KYC_STATUSES } from '../vendors/vendors.model';
 import { sceneClipSchema } from '../customer-app/storefront/storefront.validation';
 import { themeGraphicsSchema } from '../customer-app/storefront/themeGraphics';
-import { VENDOR_GRAPHICS_MODES, VENDOR_SIGNUP_STATUSES } from './vendorApp.model';
+import { plainText } from '../customer-app/storefront/homeText';
+import { TIP_IMAGE_POSITIONS, TIP_LAYOUTS, tipStyleSchema } from '../app-content/tipStyle';
+import { VENDOR_ACTION_TYPES, VENDOR_GRAPHICS_MODES } from './vendorApp.model';
+import { vendorHomeSchema } from './vendorAppHome';
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
-const mobile = z.string().trim().regex(/^[6-9]\d{9}$/, 'Enter a 10-digit mobile number');
-const pin = z.string().trim().regex(/^[1-9]\d{5}$/, 'Enter a 6-digit PIN code');
 
 export const geoSchema = z.object({
   lat: z.number().min(-90).max(90),
@@ -17,39 +18,8 @@ export const geoSchema = z.object({
   accuracy: z.number().min(0).max(100000).optional(),
 }).refine((g) => !(g.lat === 0 && g.lng === 0), 'Location is not set');
 
-export const vendorSignupSchema = z.object({
-  companyName: z.string().trim().min(2, 'Enter the business name').max(120),
-  contactName: z.string().trim().min(2, 'Enter your name').max(80),
-  mobile,
-  email: z.string().trim().email('Enter a valid email').max(120).optional().or(z.literal('').transform(() => undefined)),
-  city: z.string().trim().min(2, 'Enter your city').max(60),
-  pinCodes: z.array(pin).min(1, 'Add at least one PIN code you serve').max(50),
-  skills: z.array(z.string().trim().min(2).max(40)).min(1, 'Add at least one service you do').max(20),
-  teamSize: z.coerce.number().int().min(1).max(500).optional(),
-  gst: z.string().trim().toUpperCase().regex(/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, 'GST number looks wrong').optional().or(z.literal('').transform(() => undefined)),
-  pan: z.string().trim().toUpperCase().regex(/^[A-Z]{5}\d{4}[A-Z]$/, 'PAN looks wrong').optional().or(z.literal('').transform(() => undefined)),
-  note: z.string().trim().max(500).optional(),
-  website: z.string().max(200).optional(),
-});
-
-export const listSignupsQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-  status: z.enum(VENDOR_SIGNUP_STATUSES).optional(),
-  q: z.string().trim().max(80).optional(),
-});
-
-export const approveSignupSchema = z.object({
-  commissionRate: z.coerce.number().min(0).max(100).optional(),
-  note: z.string().trim().max(300).optional(),
-});
-
-export const rejectSignupSchema = z.object({
-  note: z.string().trim().min(3, 'Say why, so the team can tell the applicant').max(300),
-});
-
 export const setKycSchema = z.object({
-  item: z.enum(KYC_ITEMS),
+  item: z.enum(ALL_KYC_ITEMS),
   status: z.enum(KYC_STATUSES),
   note: z.string().trim().max(300).optional(),
 });
@@ -67,14 +37,26 @@ export const suggestionsQuerySchema = z.object({
   branchId: objectId.optional(),
 });
 
+const bannerButtonSchema = z.object({
+  text: plainText(24).pipe(z.string().min(1, 'Write the text on the button')),
+  action: z.object({ type: z.enum(VENDOR_ACTION_TYPES), value: z.string().trim().max(300).optional() }).strict()
+    .refine((action) => action.type !== 'url' || /^https:\/\//.test(action.value ?? ''), { message: 'Links must start with https://', path: ['value'] }),
+}).strict();
+
 const bannerSchema = z.object({
-  tag: z.string().trim().max(24).default(''),
-  title: z.string().trim().min(2, 'Banner needs a title').max(60),
-  body: z.string().trim().max(140).default(''),
+  tag: plainText(24).default(''),
+  title: plainText(60).pipe(z.string().min(2, 'Banner needs a title')),
+  body: plainText(160).default(''),
   imageUrl: z.string().trim().url('Image link must start with https://').max(500).optional().or(z.literal('').transform(() => undefined)),
   active: z.boolean().default(true),
   order: z.number().int().min(0).max(99).optional(),
-});
+  // null = no theme, own colours or button.
+  themeId: objectId.nullish(),
+  style: tipStyleSchema.nullish(),
+  layout: z.enum(TIP_LAYOUTS).optional(),
+  imagePosition: z.enum(TIP_IMAGE_POSITIONS).optional(),
+  button: bannerButtonSchema.nullish(),
+}).refine((banner) => !(banner.themeId && banner.style), { message: 'Pick a theme or own colours, not both', path: ['style'] });
 
 export const updateConfigSchema = z.object({
   acceptMinutes: z.number().int().min(1).max(1440).nullable().optional(),
@@ -87,6 +69,7 @@ export const updateConfigSchema = z.object({
   graphicsMode: z.enum(VENDOR_GRAPHICS_MODES).optional(),
   graphics: themeGraphicsSchema.optional(),
   graphicsClips: z.array(sceneClipSchema.extend({ key: z.string().trim().min(1).max(80) })).max(50).optional(),
+  home: vendorHomeSchema.optional(),
 });
 
 export const bulkApproveSchema = z.object({

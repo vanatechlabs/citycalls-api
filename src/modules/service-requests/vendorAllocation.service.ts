@@ -6,7 +6,12 @@ import { NotFoundError, ForbiddenError, ConflictError } from '../../lib/errors';
 import { logActivity } from '../../lib/auditLog';
 import { emitGateAccessChanged, emitServiceRequestAssigned } from '../../realtime';
 import { trigger } from '../../lib/notifications';
-import { AWAITING_ACCEPT, acceptDueFrom } from '../../lib/jobAcceptance';
+import { notifyUsers } from '../../lib/jobNotifications';
+import { AWAITING_ACCEPT, acceptDueFor } from '../dispatch/acceptWindow';
+import { checkPerson } from '../dispatch/candidates';
+import { getDispatchSettings } from '../dispatch/dispatchSettings';
+import { IneligibleAssigneeError } from '../dispatch/eligibility';
+import { AssignmentHistoryModel } from './assignmentHistory.model';
 
 export async function allocateVendorTechnician(jobId: string, technicianUserId: string | null, actor: AccessTokenPayload, reason?: string) {
   const job = await ServiceRequestModel.findById(jobId).select('+gateAccess +gateArrival');
@@ -26,6 +31,16 @@ export async function allocateVendorTechnician(jobId: string, technicianUserId: 
   if ((previous?.toString() ?? null) === technicianUserId) {
     return ServiceRequestModel.findById(jobId).orFail();
   }
+  // The same rules as everywhere. Full or off that day is the company's own
+  // call to make; work somebody isn't allowed to do is not.
+  if (technicianUserId) {
+    const chosen = { assigneeType: 'VENDOR' as const, assigneeId: job.assigneeId.toString(), technicianUserId };
+    const { candidate } = await checkPerson(job.toObject(), chosen);
+    const refused = candidate.blockers.filter((blocker) => blocker.hard);
+    if (refused.length) throw new IneligibleAssigneeError(candidate.name, refused, chosen);
+  }
+  const now = new Date();
+  const waitsForAnswer = !!technicianUserId && (AWAITING_ACCEPT as readonly string[]).includes(job.status);
   const updated = await ServiceRequestModel.findOneAndUpdate(
     { _id: jobId, updatedAt: job.updatedAt },
     {
@@ -33,13 +48,21 @@ export async function allocateVendorTechnician(jobId: string, technicianUserId: 
       // accept window (lib/jobAcceptance), not the vendor's leftover minutes.
       $set: {
         vendorTechnicianUserId: technicianUserId,
-        ...(technicianUserId && (AWAITING_ACCEPT as readonly string[]).includes(job.status) ? { acceptDueAt: acceptDueFrom() } : {}),
+        ...(waitsForAnswer ? { assignedAt: now, acceptDueAt: acceptDueFor(job, (await getDispatchSettings()).workingHours, now) } : {}),
       },
-      $unset: { gateAccess: 1, gateArrival: 1 },
+      // The previous technician's position is nobody's business any more.
+      $unset: { gateAccess: 1, gateArrival: 1, lastLocation: 1 },
     },
     { new: true },
   );
   if (!updated) throw new ConflictError('Assignment changed. Refresh and try again');
+  await AssignmentHistoryModel.create({
+    serviceRequestId: jobId,
+    fromAssigneeType: 'VENDOR', fromAssigneeId: job.assigneeId, fromTechnicianUserId: previous,
+    toAssigneeType: 'VENDOR', toAssigneeId: job.assigneeId, toTechnicianUserId: technicianUserId ?? undefined,
+    action: previous ? 'REASSIGNED' : 'ASSIGNED', reason, actorId: actor.sub, actorRole: actor.role, method: 'MANUAL', mode: 'MANUAL',
+    timestamp: now, statusBefore: job.status, statusAfter: job.status,
+  }).catch((error) => console.error('[allocation] history failed', error));
   await logActivity({ entityType: 'SERVICE_REQUEST', entityId: jobId, user: actor, action: 'TECHNICIAN_ALLOCATED', module: 'service-requests', oldValue: { technicianUserId: previous }, newValue: { technicianUserId }, reason });
   emitServiceRequestAssigned(jobId, {
     serviceRequestId: jobId, assigneeType: 'VENDOR', assigneeId: job.assigneeId.toString(),
@@ -54,5 +77,6 @@ export async function allocateVendorTechnician(jobId: string, technicianUserId: 
     });
   }
   if (technicianUserId) await trigger('SERVICE_REQUEST_ASSIGNED', { recipient: { userId: technicianUserId }, variables: { serviceRequestId: jobId } });
+  if (previous) await notifyUsers([previous.toString()], 'JOB_QUIT_APPROVED', { serviceRequestId: jobId, number: job.number, note: 'It has been given to someone else.' });
   return updated;
 }

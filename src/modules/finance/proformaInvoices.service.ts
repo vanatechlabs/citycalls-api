@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { approvedEstimateBill } from './estimateBilling';
 import { ServiceRequestModel } from '../service-requests/serviceRequests.model';
 import { assertFinanceAccess, assertFinanceStaff, financeFilter } from './financeAccess';
+import { assertVisitCanBeBilled } from './freeVisit';
 import { ProformaInvoiceModel } from './proformaInvoices.model';
 import { EstimateModel } from './estimates.model';
 import * as estimatesService from './estimates.service';
@@ -171,6 +172,7 @@ async function convertJobEstimates(serviceRequestId: string, actor: AccessTokenP
   await assertFinanceAccess({ ...job.toObject(), serviceRequestId: job._id }, actor);
   if (job.bookingPrice && job.bookingPrice.mode !== 'ESTIMATE') throw new ConflictError('Use the booking invoice for this service', 'USE_BOOKING_INVOICE');
   const bill = await approvedEstimateBill(serviceRequestId);
+  await assertVisitCanBeBilled(serviceRequestId, bill.total);
   const billingKey = crypto.createHash('sha256').update(bill.estimateIds.map(id => id.toString()).sort().join(':')).digest('hex');
   const existing = await ProformaInvoiceModel.findOne({ billingKey });
   if (existing && existing.status !== 'CANCELLED') return existing;

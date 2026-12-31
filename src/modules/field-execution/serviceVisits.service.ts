@@ -1,10 +1,8 @@
+import { env } from '../../config/env';
 import mongoose, { ClientSession } from 'mongoose';
 import { assertPartsAllowed, priceFromCatalog, listPartCatalog, partsAllowedFor } from '../../lib/partCatalog';
 import { ZodError } from 'zod';
 import { AppError } from '../../lib/errors';
-import { logActivity } from '../../lib/auditLog';
-import { trigger } from '../../lib/notifications';
-import { emitServiceRequestStatusChanged } from '../../realtime';
 import { FileModel } from '../files/files.model';
 import { ServiceRequestModel } from '../service-requests/serviceRequests.model';
 import { ConflictError } from '../../lib/errors';
@@ -18,7 +16,7 @@ import { updateStatus, getServiceRequest, allowedNextStatuses } from '../service
 import { emitTechnicianLocationUpdated } from '../../realtime';
 import { AccessTokenPayload } from '../../lib/jwt';
 import { ServiceRequestStatus } from '../service-requests/serviceRequests.model';
-import { recordAssigneeDecision } from '../../lib/jobAcceptance';
+import { afterStatusChange } from '../service-requests/jobLifecycle';
 
 export async function getVisitsForServiceRequest(serviceRequestId: string) {
   return ServiceVisitModel.find({ serviceRequestId }).sort({ visitNumber: 1 });
@@ -207,17 +205,10 @@ export async function processSyncBatch(serviceRequestId: string, actions: SyncAc
         const toStatus = action.payload.toStatus as ServiceRequestStatus;
         const from = fromStatus!;
         const reason = action.payload.reason as string | undefined;
-        emitServiceRequestStatusChanged(serviceRequestId, { serviceRequestId, fromStatus: from, toStatus });
-        // The status is committed; audit, the office decision record and the
-        // customer WhatsApp/SMS/email run after the reply instead of holding
-        // the technician's button (a slow WhatsApp API used to cost every
-        // step several seconds, sometimes the whole receive timeout).
-        void (async () => {
-          await logActivity({ entityType: 'SERVICE_REQUEST', entityId: serviceRequestId, user: actor, action: 'STATUS_CHANGED', module: 'service-requests', oldValue: { status: from }, newValue: { status: toStatus } }).catch(error => console.error('[sync] status audit failed', error));
-          await recordAssigneeDecision(serviceRequestId, from, toStatus, actor, reason).catch(error => console.error('[sync] decision record failed', error));
-          const job = await ServiceRequestModel.findById(serviceRequestId).select('customerId number').lean();
-          if (job?.customerId) await trigger(`SERVICE_REQUEST_${toStatus}`, { recipient: { customerId: job.customerId.toString() }, variables: { serviceRequestId, number: job.number, status: toStatus } });
-        })().catch(error => console.error('[sync] status side effects failed', error));
+        // The status is committed; everything that follows runs after the reply
+        // instead of holding the technician's button (a slow WhatsApp API used
+        // to cost every step several seconds, sometimes the whole timeout).
+        void afterStatusChange({ serviceRequestId, from, to: toStatus, actor, reason }).catch(error => console.error('[sync] status side effects failed', error));
       }
     } catch (err) {
       if (!(err instanceof AppError) && !(err instanceof ZodError)) throw err;
@@ -261,13 +252,13 @@ export function generateIdempotencyKey(): string {
   return crypto.randomUUID();
 }
 
-/** Branch UPI for this job, falling back to the company-wide COLLECT_UPI_ID. */
+/** Branch UPI for this job, falling back to the company-wide one (Settings → Keys and connections). */
 export async function getCollectUpi(serviceRequestId: string): Promise<{ upiId: string | null; payeeName: string }> {
   const { ServiceRequestModel } = await import('../service-requests/serviceRequests.model');
   const { BranchModel } = await import('../organization/organization.model');
   const sr = await ServiceRequestModel.findById(serviceRequestId).select('branchId').lean();
   const branch = sr?.branchId ? await BranchModel.findById(sr.branchId).select('upiId upiPayeeName name').lean() : null;
-  const upiId = branch?.upiId?.trim() || process.env.COLLECT_UPI_ID?.trim() || null;
+  const upiId = branch?.upiId?.trim() || env.collect.upiId?.trim() || null;
   const payeeName = (branch?.upiId ? branch?.upiPayeeName : undefined)?.trim() || process.env.COLLECT_UPI_NAME?.trim() || 'CityCalls';
   return { upiId, payeeName };
 }

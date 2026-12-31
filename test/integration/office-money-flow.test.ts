@@ -135,7 +135,7 @@ describe('Office side of money and quit requests (over HTTP, real status engine)
     const sr = await job('PAYMENT_PENDING');
     const invoice = await invoiceFor(sr, 1301);
     await payCash(invoice.id, 1301, tech).expect(201);
-    expect((await ServiceRequestModel.findById(sr._id).lean())?.status).toBe('PAID');
+    expect((await ServiceRequestModel.findById(sr._id).lean())?.status).toBe('CLOSED'); // paid = closed at once
 
     await request(app).get('/api/v1/cash-collections').set('Authorization', bearer(tech)).expect(403);
     const withStaff = await request(app).get('/api/v1/cash-collections').set('Authorization', bearer(admin)).expect(200);

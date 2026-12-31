@@ -1,13 +1,16 @@
-import { Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 import { env } from '../../config/env';
 import { AppError, ConflictError, InvalidTransitionError, NotFoundError } from '../../lib/errors';
 import { isWhatsAppEnabled, sendWhatsApp } from '../../lib/whatsappAdapter';
 import { NavbarMenuModel } from '../websites/city-calls/navbar/navbarMenu.model';
 import { NavbarServiceModel } from '../websites/city-calls/navbar/navbarService.model';
 import { BranchModel, SubBranchModel } from '../organization/organization.model';
+import { ServiceRequestModel } from '../service-requests/serviceRequests.model';
+import { withBookedSlot } from '../time-slots';
+import { sameLabel, toIndiaDay } from '../time-slots/slotTime';
 import { UserModel } from '../users/users.model';
 import {
-  CallOwner, CallOwnerType, REGISTRATION_STATUSES, REGISTRATION_TRANSITIONS, RegistrationActor, RegistrationModel,
+  CallOwner, CallOwnerType, IRegistration, REGISTRATION_STATUSES, REGISTRATION_TRANSITIONS, RegistrationActor, RegistrationModel,
   PaymentStatus, RegistrationSource, RegistrationStatus,
 } from './registration.model';
 import { nextRegistrationNo } from './registrationNumber';
@@ -20,12 +23,49 @@ function isDuplicateKeyError(error: unknown) {
   return typeof error === 'object' && error !== null && (error as { code?: number }).code === 11000;
 }
 
-async function insertRegistration(data: Record<string, unknown>, source: RegistrationSource, actor: RegistrationActor) {
+// The part that makes jobs out of calls. Loaded when first needed: it depends
+// on the job and notification code, which in turn depends on this file.
+const callBridge = () => import('../customer-profiles/callBridge.service');
+
+// With automatic conversion switched on, a call we know the service of becomes
+// a job. Behind the reply: a booking never waits for it or fails because of it.
+function convertIfAutomatic(registrationId: string) {
+  void callBridge()
+    .then((bridge) => bridge.autoConvertCall(registrationId))
+    .catch((error: unknown) => console.error('[registrations] automatic conversion failed', error));
+}
+
+type VisitTime = Partial<Pick<IRegistration, 'preferredDate' | 'timeSlot' | 'pincode' | 'serviceName' | 'serviceCategory'>>;
+
+/**
+ * Saves a call together with the check that its visit time is still free, so
+ * the last place can't be sold twice. A time that is in nobody's slot list (an
+ * agreed "custom time", or an older website's own hours) holds no place: the
+ * call is saved with it as a wish, because losing the enquiry would be worse.
+ * `neverRefuse` is for the website, which offers fixed times without knowing
+ * what is free: a full, closed or past time is then a wish as well.
+ */
+async function saveAtVisitTime<T>(visit: VisitTime, save: (session?: ClientSession, wish?: boolean) => Promise<T>, { callId, neverRefuse = false }: { callId?: string; neverRefuse?: boolean } = {}): Promise<T> {
+  if (!visit.preferredDate || !visit.timeSlot) return save();
+  try {
+    return await withBookedSlot({
+      date: visit.preferredDate, slot: visit.timeSlot, pincode: visit.pincode, serviceName: visit.serviceName, serviceCategory: visit.serviceCategory, excludeRegistrationId: callId,
+    }, save);
+  } catch (error) {
+    if (error instanceof ConflictError && (neverRefuse || error.errors.some((e) => e.code === 'INVALID_SLOT'))) return save(undefined, true);
+    throw error;
+  }
+}
+
+/** `ownTimes`: Help Now and HiGlow offer their own times, not the ones in Masters. */
+async function insertRegistration(data: Record<string, unknown>, source: RegistrationSource, actor: RegistrationActor, { ownTimes = false } = {}) {
   const now = new Date();
   for (let attempt = 0; ; attempt++) {
     try {
-      const registration = await RegistrationModel.create({
+      const save = async (session?: ClientSession, wish = false) => (await RegistrationModel.create([{
         ...data,
+        // The office itself chose its own unusual time; a website wish still has to be agreed.
+        ...(wish && source === 'WEBSITE' ? { timeToConfirm: true } : {}),
         // CC2026100705 style, from Settings → Registration Number. A retry
         // takes the next number, so a clash with an older one just skips it.
         registrationNo: await nextRegistrationNo(),
@@ -36,9 +76,11 @@ async function insertRegistration(data: Record<string, unknown>, source: Registr
         updatedBy: actor,
         // Website and admin entries alike stay unread (sidebar count + popup
         // for every admin) until someone opens them.
-      });
+      }], { session }))[0];
+      const registration = ownTimes ? await save() : await saveAtVisitTime(data as VisitTime, save, { neverRefuse: source === 'WEBSITE' });
       // Customer Section: this mobile's profile (made on the first call).
       await syncCustomerSafely({ ...contactFromRegistration(registration), isNew: true });
+      convertIfAutomatic(registration._id.toString());
       return registration;
     } catch (error) {
       if (!isDuplicateKeyError(error) || attempt >= 4) throw error;
@@ -63,7 +105,7 @@ interface CallOwnerInput {
 }
 
 // People who don't sit in the office: not offered as a call's owner.
-const NON_OFFICE_ROLES = ['TECHNICIAN', 'VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_TECHNICIAN', 'OUTSOURCED_PARTNER', 'CUSTOMER', 'BUSINESS_CUSTOMER'];
+export const NON_OFFICE_ROLES = ['TECHNICIAN', 'VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_TECHNICIAN', 'OUTSOURCED_PARTNER', 'CUSTOMER', 'BUSINESS_CUSTOMER'];
 
 // Everyone and every branch a call can be given to. Served from here (not
 // /users and /branches) because call staff may not have access to those.
@@ -144,7 +186,7 @@ async function createSiteRegistration(
   data: Record<string, unknown> & { serviceName: string },
   { notify = true }: { notify?: boolean } = {}
 ) {
-  const registration = await insertRegistration({ ...data, serviceCategory: category }, 'WEBSITE', WEBSITE_ACTOR);
+  const registration = await insertRegistration({ ...data, serviceCategory: category }, 'WEBSITE', WEBSITE_ACTOR, { ownTimes: true });
   const summary = notify
     ? confirmWebsiteBooking(registration)
     : { registrationNo: registration.registrationNo, serviceName: registration.serviceName };
@@ -178,6 +220,11 @@ async function setSitePayment(category: SiteCategory, id: string, patch: SitePay
     { new: true }
   );
   if (!registration) throw new NotFoundError('Registration not found');
+  if (patch.status === 'PAID') {
+    // Paid after the office had already made the job: the job must know, or the customer is asked to pay again.
+    if (registration.serviceRequestId) await (await callBridge()).carryPaymentToJob(id);
+    else convertIfAutomatic(id);
+  }
   const summary = patch.status === 'PAID'
     ? confirmWebsiteBooking(registration)
     : { registrationNo: registration.registrationNo, serviceName: registration.serviceName };
@@ -495,9 +542,12 @@ export async function getRegistrationStats(params: RegistrationFilterParams) {
   };
 }
 
+// A call that became a job is part of that job's history (and of the money on
+// it), so it stays; the rest are deleted.
 export async function bulkDeleteRegistrations(ids: string[]) {
-  const result = await RegistrationModel.deleteMany({ _id: { $in: ids } });
-  return { deleted: result.deletedCount };
+  const result = await RegistrationModel.deleteMany({ _id: { $in: ids }, serviceRequestId: { $exists: false } });
+  const kept = await RegistrationModel.countDocuments({ _id: { $in: ids } });
+  return { deleted: result.deletedCount, kept };
 }
 
 export async function getRegistration(id: string) {
@@ -506,22 +556,36 @@ export async function getRegistration(id: string) {
   return registration;
 }
 
+const dayOf = (date?: Date | string | null) => (date ? toIndiaDay(date) : '');
+
 const CONTACT_FIELDS = ['fullName', 'phone', 'email', 'altPhone', 'address', 'city', 'state', 'pincode'];
 
 export async function updateRegistration(id: string, data: Record<string, unknown>, actor: RegistrationActor) {
   const { callOwner, ...rest } = data as Record<string, unknown> & { callOwner?: CallOwnerInput | null };
   const set: Record<string, unknown> = { ...rest, updatedBy: actor };
+  const current = await RegistrationModel.findById(id).select('callOwner preferredDate timeSlot pincode serviceName serviceCategory serviceRequestId').lean();
+  if (!current) throw new NotFoundError('Registration not found');
   if (callOwner) {
     // An owner that has since left can stay on the call; only a new pick is checked.
-    const current = await RegistrationModel.findById(id).select('callOwner').lean();
-    const unchanged = current?.callOwner?.type === callOwner.type && String(current.callOwner.refId) === callOwner.refId;
+    const unchanged = current.callOwner?.type === callOwner.type && String(current.callOwner.refId) === callOwner.refId;
     if (!unchanged) set.callOwner = await resolveCallOwner(callOwner);
   }
-  const registration = await RegistrationModel.findByIdAndUpdate(
+  const wanted: VisitTime = { ...current, ...rest };
+  const timeChanged = dayOf(wanted.preferredDate) !== dayOf(current.preferredDate) || sameLabel(wanted.timeSlot ?? '') !== sameLabel(current.timeSlot ?? '');
+  const unset = { ...(callOwner === null && { callOwner: 1 as const }), ...(timeChanged && { timeToConfirm: 1 as const }) };
+  const save = (session?: ClientSession) => RegistrationModel.findByIdAndUpdate(
     id,
-    { $set: set, ...(callOwner === null && { $unset: { callOwner: 1 } }) },
-    { new: true, runValidators: true }
+    { $set: set, ...(Object.keys(unset).length && { $unset: unset }) },
+    { new: true, runValidators: true, session }
   );
+  if (timeChanged && current.serviceRequestId) {
+    const job = await ServiceRequestModel.findById(current.serviceRequestId).select('number').lean();
+    if (job) throw new ConflictError(`This call became job ${job.number}. Move the visit on the job.`, 'CALL_FOLLOWS_JOB');
+  }
+  // A time that stays as it was is never checked again, even if that slot is full or gone by now.
+  // The Help Now and HiGlow sections offer their own times.
+  const checked = timeChanged && !OWN_SECTION_CATEGORIES.includes(current.serviceCategory ?? '');
+  const registration = checked ? await saveAtVisitTime(wanted, save, { callId: id }) : await save();
   if (!registration) throw new NotFoundError('Registration not found');
   // Corrected name / mobile / address → the customer profile follows.
   if (CONTACT_FIELDS.some((field) => field in data)) await syncCustomerSafely(contactFromRegistration(registration));
@@ -541,6 +605,12 @@ export async function transitionRegistration(
 ) {
   const registration = await RegistrationModel.findById(id);
   if (!registration) throw new NotFoundError('Registration not found');
+
+  if (registration.serviceRequestId) {
+    const job = await ServiceRequestModel.findById(registration.serviceRequestId).select('number').lean();
+    // Two places moving the same work apart from each other is how calls got lost.
+    if (job) throw new ConflictError(`This call became job ${job.number}. Change the job; the call follows it by itself.`, 'CALL_FOLLOWS_JOB');
+  }
 
   const from = registration.status;
   const part = to === 'PENDING' && partPending;
@@ -590,6 +660,8 @@ export async function bulkTransitionRegistrations(
 }
 
 export async function deleteRegistration(id: string) {
-  const registration = await RegistrationModel.findByIdAndDelete(id);
-  if (!registration) throw new NotFoundError('Registration not found');
+  const registration = await RegistrationModel.findOneAndDelete({ _id: id, serviceRequestId: { $exists: false } });
+  if (registration) return;
+  if (await RegistrationModel.exists({ _id: id })) throw new ConflictError('This call became a job and is part of its history, so it cannot be deleted.', 'CALL_HAS_JOB');
+  throw new NotFoundError('Registration not found');
 }

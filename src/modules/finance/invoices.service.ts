@@ -2,6 +2,7 @@ import { approvedEstimateBill } from './estimateBilling';
 import { ServiceRequestModel } from '../service-requests/serviceRequests.model';
 import { EstimateModel } from './estimates.model';
 import { assertFinanceAccess, assertFinanceStaff, financeFilter } from './financeAccess';
+import { assertVisitCanBeBilled } from './freeVisit';
 import { InvoiceModel } from './invoices.model';
 import { ProformaInvoiceModel } from './proformaInvoices.model';
 import * as proformaService from './proformaInvoices.service';
@@ -38,6 +39,7 @@ export async function convertProformaToInvoice(proformaId: string, actor: Access
     const bill = await approvedEstimateBill(proforma.serviceRequestId.toString());
     if (bill.total !== proforma.total || bill.estimateIds.map(String).sort().join(':') !== (proforma.estimateIds?.length ? proforma.estimateIds : (proforma.estimateId ? [proforma.estimateId] : [])).map(String).sort().join(':')) throw new ConflictError('Approved estimates changed. Generate and accept a fresh bill.', 'BILL_CHANGED');
   }
+  await assertVisitCanBeBilled(proforma.serviceRequestId, proforma.total);
   const number = await getNextNumber('INVOICE', proforma.branchId.toString());
   const invoice = await InvoiceModel.findOneAndUpdate({ proformaInvoiceId: proformaId }, { $setOnInsert: {
     number,
@@ -131,6 +133,7 @@ export async function createDirectInvoice(input: CreateDirectInvoiceInput, actor
     }
   }
 
+  await assertVisitCanBeBilled(input.serviceRequestId, totals.total);
   const number = await getNextNumber('INVOICE', input.branchId);
   const invoiceData = {
     estimateIds: billedEstimateIds,

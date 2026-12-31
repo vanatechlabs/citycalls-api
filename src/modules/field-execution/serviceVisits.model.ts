@@ -1,6 +1,9 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export const COMPLETION_PROOF_TYPES = ['OTP', 'SIGNATURE', 'APP_CONFIRMATION'] as const;
+/** What the field app may send. */
+export const FIELD_PROOF_TYPES = ['OTP', 'SIGNATURE', 'APP_CONFIRMATION'] as const;
+/** OFFICE_CONFIRMED: somebody in the office vouches for it, with a note. */
+export const COMPLETION_PROOF_TYPES = [...FIELD_PROOF_TYPES, 'OFFICE_CONFIRMED'] as const;
 export type CompletionProofType = (typeof COMPLETION_PROOF_TYPES)[number];
 
 interface IPart {
@@ -20,6 +23,9 @@ interface ICompletionProof {
   type: CompletionProofType;
   value?: string; // OTP code (hashed) — not stored in plaintext, see serviceVisits.service.ts
   url?: string; // signature/photo file URL
+  /** OFFICE_CONFIRMED only: who said so, and why. */
+  confirmedBy?: Types.ObjectId;
+  note?: string;
 }
 
 // docs/09-database-architecture.md §2 "service_visits" — a Service Request may
@@ -75,6 +81,8 @@ const serviceVisitSchema = new Schema<IServiceVisit>(
       type: { type: String, enum: COMPLETION_PROOF_TYPES },
       value: { type: String },
       url: { type: String },
+      confirmedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+      note: { type: String },
     },
     nextVisitDate: { type: Date },
   },

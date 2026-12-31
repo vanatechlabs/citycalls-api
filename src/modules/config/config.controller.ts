@@ -17,8 +17,9 @@ export async function listMastersHandler(req: ScopedRequest, res: Response, next
 
 export async function createMasterHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
+    if (!req.user) throw new UnauthorizedError();
     const masterType = req.params.masterType as MasterType;
-    const master = await configService.createMaster(masterType, req.body);
+    const master = await configService.createMaster(masterType, req.body, req.user);
     sendSuccess(res, master, 'Master entry created successfully', null, 201);
   } catch (err) {
     next(err);
@@ -27,8 +28,9 @@ export async function createMasterHandler(req: ScopedRequest, res: Response, nex
 
 export async function updateMasterHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
+    if (!req.user) throw new UnauthorizedError();
     const masterType = req.params.masterType as MasterType;
-    const master = await configService.updateMaster(masterType, paramAsString(req.params.id), req.body);
+    const master = await configService.updateMaster(masterType, paramAsString(req.params.id), req.body, req.user);
     sendSuccess(res, master, 'Master entry updated successfully');
   } catch (err) {
     next(err);

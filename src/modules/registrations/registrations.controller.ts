@@ -54,7 +54,7 @@ export async function bulkCallOwnerHandler(req: ScopedRequest, res: Response, ne
 export async function bulkDeleteRegistrationsHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     const result = await registrationsService.bulkDeleteRegistrations(req.body.ids);
-    sendSuccess(res, result, `${result.deleted} registration(s) deleted successfully`);
+    sendSuccess(res, result, `${result.deleted} registration(s) deleted successfully${result.kept ? `. ${result.kept} kept because they became jobs` : ''}`);
   } catch (error) {
     next(error);
   }

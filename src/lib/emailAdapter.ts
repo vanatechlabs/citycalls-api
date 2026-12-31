@@ -7,9 +7,15 @@ import { env } from '../config/env';
 // only concerns itself with "how to actually send," not the enabled/disabled
 // decision, matching the adapter-selection pattern in docs/14 §1.
 let transporter: Transporter | undefined;
+let madeFor = '';
 
 function getTransporter(): Transporter {
-  if (!transporter) {
+  // The mailbox can be changed in the panel while the server runs.
+  const { host, port, user, pass } = env.smtp;
+  const wanted = JSON.stringify([host, port, user, pass]);
+  if (!transporter || madeFor !== wanted) {
+    transporter?.close();
+    madeFor = wanted;
     transporter = nodemailer.createTransport({
       host: env.smtp.host,
       port: env.smtp.port,
@@ -32,7 +38,7 @@ export interface SendEmailInput {
 
 export async function sendEmail(input: SendEmailInput): Promise<void> {
   await getTransporter().sendMail({
-    from: process.env.SMTP_SENDER_EMAIL ?? 'no-reply@citycalls.local',
+    from: env.smtp.senderEmail || 'no-reply@citycalls.local',
     to: input.to,
     subject: input.subject,
     html: input.html,

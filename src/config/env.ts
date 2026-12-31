@@ -36,6 +36,7 @@ export const env = {
     port: process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : undefined,
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS,
+    senderEmail: process.env.SMTP_SENDER_EMAIL,
   },
   aisensy: {
     enabled: process.env.AISENSY_ENABLED === 'true',
@@ -55,6 +56,19 @@ export const env = {
     // Service page booking form → "service request received" WhatsApp.
     serviceBookingCampaign: process.env.AISENSY_SERVICE_BOOKING_CAMPAIGN || 'CityCalls Services Received',
     serviceBookingMediaUrl: process.env.AISENSY_SERVICE_BOOKING_MEDIA_URL || WHATSAPP_TEMPLATE_IMAGE,
+    // Messages to partners about their application. No default on purpose: a
+    // message without a campaign is recorded as "not set up" and never sent.
+    // A name saved in Notifications → Templates wins over these.
+    partnerCampaigns: {
+      PARTNER_APPLICATION_SUBMITTED: process.env.AISENSY_PARTNER_SUBMITTED_CAMPAIGN,
+      PARTNER_APPLICATION_APPROVED: process.env.AISENSY_PARTNER_APPROVED_CAMPAIGN,
+      PARTNER_APPLICATION_REJECTED: process.env.AISENSY_PARTNER_REJECTED_CAMPAIGN,
+      PARTNER_DOCUMENTS_REQUIRED: process.env.AISENSY_PARTNER_DOCUMENTS_CAMPAIGN,
+      PARTNER_ACCOUNT_ACTIVATED: process.env.AISENSY_PARTNER_ACTIVATED_CAMPAIGN,
+    } as Record<string, string | undefined>,
+    // Shared secret of the AiSensy webhook (sent, delivered, read). Without it
+    // the webhook is closed.
+    webhookSecret: process.env.AISENSY_WEBHOOK_SECRET,
   },
   ai: {
     enabled: process.env.AI_ENABLED === 'true',
@@ -80,6 +94,8 @@ export const env = {
     keyId: process.env.RAZORPAY_KEY_ID,
     keySecret: process.env.RAZORPAY_KEY_SECRET,
   },
+  // Company-wide UPI ID for money taken at the customer's home.
+  collect: { upiId: process.env.COLLECT_UPI_ID },
   // One Super Admin who signs in with a username, created at start-up if it
   // doesn't exist yet (users/bootstrapAdmin.ts).
   bootstrapAdmin: {

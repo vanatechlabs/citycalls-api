@@ -78,7 +78,8 @@ export interface IFile extends Document {
   url: string;
   mimeType: string;
   sizeBytes: number;
-  uploadedBy: Types.ObjectId;
+  /** Missing on a document sent with a partner application (nobody is signed in). */
+  uploadedBy?: Types.ObjectId;
   deletedAt?: Date;
   createdAt: Date;
 }
@@ -93,7 +94,7 @@ const fileSchema = new Schema<IFile>(
     url: { type: String, required: true },
     mimeType: { type: String, required: true },
     sizeBytes: { type: Number, required: true },
-    uploadedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    uploadedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     deletedAt: { type: Date },
   },
   { timestamps: { createdAt: true, updatedAt: false } }

@@ -3,6 +3,7 @@ import * as customerService from './customers.service';
 import { sendSuccess, paramAsString } from '../../lib/apiResponse';
 import { ScopedRequest } from '../../middleware/permission.middleware';
 import { UnauthorizedError, NotFoundError } from '../../lib/errors';
+import { isCustomerRole } from '../../lib/ownCustomerScope';
 function assertOwnCustomer(
   customer: { userId?: { toString(): string } | string },
   req: ScopedRequest
@@ -16,7 +17,9 @@ function assertOwnCustomer(
 
 export async function listCustomersHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
-    const { items, meta } = await customerService.listCustomers(req.query as never);
+    // An app customer holds customers.view for their own record only.
+    const ownerUserId = req.user && isCustomerRole(req.user.role) ? req.user.sub : undefined;
+    const { items, meta } = await customerService.listCustomers(req.query as never, ownerUserId);
     sendSuccess(res, items, 'Customers fetched successfully', meta);
   } catch (err) {
     next(err);
@@ -152,6 +155,11 @@ export async function unregisterFcmTokenHandler(req: ScopedRequest, res: Respons
 export async function findDuplicatesHandler(req: ScopedRequest, res: Response, next: NextFunction) {
   try {
     const { mobile, gstin, businessName, name } = req.query as Record<string, string | undefined>;
+    // ?for=CC-000123 (or a mobile): who else might be this customer.
+    if (typeof req.query.for === 'string' && req.query.for.trim()) {
+      sendSuccess(res, await customerService.findPossibleDuplicatesOf(req.query.for), 'Possible duplicates fetched successfully');
+      return;
+    }
     const duplicates = await customerService.findDuplicates({ mobile, gstin, businessName, name });
     sendSuccess(res, duplicates, 'Potential duplicates fetched successfully');
   } catch (err) {

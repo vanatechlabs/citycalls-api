@@ -50,6 +50,8 @@ export interface StatusHistoryEntry {
   // Moved to Pending as "Pending Parts" (waiting for a spare part).
   partPending?: boolean;
   note?: string;
+  // Moved because the job made from this call moved, not by hand.
+  viaJob?: boolean;
   by: RegistrationActor;
   at: Date;
 }
@@ -124,6 +126,8 @@ export interface IRegistration extends Document {
   // Schedule — BookingModal Step3.
   preferredDate?: Date;
   timeSlot?: string;
+  /** Asked for on the website, but no place could be held: the office agrees the time with the customer. */
+  timeToConfirm?: boolean;
 
   couponCode?: string;
   status: RegistrationStatus;
@@ -150,6 +154,12 @@ export interface IRegistration extends Document {
   whatsapp?: { status: 'SENT' | 'FAILED' | 'SKIPPED'; at: Date; error?: string };
   // "Call Owner" — set in admin only, never by the website booking form.
   callOwner?: CallOwner;
+  // The dispatch job made from this call (technician, live status, payment).
+  serviceRequestId?: Types.ObjectId;
+  // Catalogue service picked when the call became a job. Suggested the next
+  // time a call comes in for the same service text; not set when the person
+  // converting it said not to remember.
+  catalogServiceId?: Types.ObjectId;
   createdBy?: RegistrationActor;
   // Last person to change anything (edit or status move) — "Updated By".
   updatedBy?: RegistrationActor;
@@ -180,6 +190,7 @@ const statusHistorySchema = new Schema<StatusHistoryEntry>(
     to: { type: String, enum: REGISTRATION_STATUSES, required: true },
     partPending: { type: Boolean },
     note: { type: String, trim: true, maxlength: 1000 },
+    viaJob: { type: Boolean },
     by: { type: actorSchema, required: true },
     at: { type: Date, required: true },
   },
@@ -221,6 +232,7 @@ const registrationSchema = new Schema<IRegistration>(
 
     preferredDate: { type: Date },
     timeSlot: { type: String, trim: true, maxlength: 40 },
+    timeToConfirm: { type: Boolean },
 
     couponCode: { type: String, trim: true, uppercase: true, maxlength: 40 },
     status: { type: String, enum: REGISTRATION_STATUSES, default: 'NEW' },
@@ -271,6 +283,8 @@ const registrationSchema = new Schema<IRegistration>(
         { _id: false }
       ),
     },
+    serviceRequestId: { type: Schema.Types.ObjectId, ref: 'ServiceRequest' },
+    catalogServiceId: { type: Schema.Types.ObjectId, ref: 'Service' },
     createdBy: { type: actorSchema },
     updatedBy: { type: actorSchema },
   },
@@ -282,5 +296,8 @@ registrationSchema.index({ phone: 1 });
 registrationSchema.index({ viewedAt: 1, createdAt: -1 });
 registrationSchema.index({ 'callOwner.refId': 1, createdAt: -1 });
 registrationSchema.index({ serviceCategory: 1, serviceName: 1, createdAt: -1 });
+// Request list: newest first across both systems, and finding a job's call.
+registrationSchema.index({ createdAt: -1, _id: -1 });
+registrationSchema.index({ serviceRequestId: 1 }, { sparse: true });
 
 export const RegistrationModel = model<IRegistration>('Registration', registrationSchema, 'registrations');
