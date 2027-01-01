@@ -7,7 +7,7 @@ import { requirePermission, ScopedRequest } from '../../middleware/permission.mi
 import { validate } from '../../middleware/validate.middleware';
 import { CUSTOMER_ORIGINS } from './customerProfile.model';
 import * as service from './customerProfile.service';
-import { officeOnly, viewerOf } from './requestAccess';
+import { officeOnly, superAdminOnly, viewerOf } from './requestAccess';
 import { latestRequestRows } from './requestList.service';
 
 // Customer Section (All Customers + customer profile) and the admin top
@@ -43,6 +43,13 @@ const filterFields = {
 
 export const statusCountsQuerySchema = z.object(filterFields).refine(validRange, rangeError);
 
+// Counts on the brand and channel filters of All Customer List (each with the other as chosen).
+export const originCountsQuerySchema = z.object(filterFields).refine(validRange, rangeError);
+
+export const bulkDeleteCustomersSchema = z.object({
+  codes: z.array(z.string().trim().regex(/^CC-\d{3,}$/i, 'Invalid CityCalls ID')).min(1).max(500),
+}).strict();
+
 export const listQuerySchema = z.object({
   ...filterFields,
   page: z.coerce.number().int().min(1).max(10_000).default(1),
@@ -75,6 +82,20 @@ router.get(`${BASE}/search`, ...canView, validate(searchQuerySchema, 'query'), h
 router.get(`${BASE}/summary`, ...canView, validate(statusCountsQuerySchema, 'query'), handle(async (req, res) => {
   const params = req.query as unknown as z.infer<typeof statusCountsQuerySchema>;
   sendSuccess(res, await service.getCustomerStatusCounts(params), 'Customer summary fetched successfully');
+}));
+
+// Customers per brand (CityCalls / HiGlow / ClapPro) and per channel (website / app / office).
+router.get(`${BASE}/origin-summary`, ...canView, validate(originCountsQuerySchema, 'query'), handle(async (req, res) => {
+  const params = req.query as unknown as z.infer<typeof originCountsQuerySchema>;
+  sendSuccess(res, await service.getCustomerOriginCounts(params), 'Customer summary fetched successfully');
+}));
+
+// All Customer List → select → Delete: off the list (their calls / bookings stay).
+router.post(`${BASE}/bulk-delete`, authMiddleware, requirePermission('customers', 'edit'), officeOnly, superAdminOnly, validate(bulkDeleteCustomersSchema), handle(async (req, res) => {
+  const actor = await resolveActor(req.user?.sub);
+  const { codes } = req.body as z.infer<typeof bulkDeleteCustomersSchema>;
+  const result = await service.deleteCustomers(codes, actor);
+  sendSuccess(res, result, `${result.deleted} customer${result.deleted === 1 ? '' : 's'} removed from All Customer List`);
 }));
 
 // Every customer matching the filters, as an Excel file.

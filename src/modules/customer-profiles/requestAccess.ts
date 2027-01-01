@@ -53,6 +53,15 @@ export function officeOnly(req: ScopedRequest, _res: Response, next: NextFunctio
   next();
 }
 
+/** Deleting many customers or bookings at once: Super Admin only (as deleting a call). */
+export function superAdminOnly(req: ScopedRequest, _res: Response, next: NextFunction): void {
+  if (req.user?.role !== 'SUPER_ADMIN') {
+    next(new ForbiddenError('Only Super Admin can delete'));
+    return;
+  }
+  next();
+}
+
 export const oid = (id: string | Types.ObjectId) => new Types.ObjectId(String(id));
 const NOTHING: Filter = { _id: null };
 

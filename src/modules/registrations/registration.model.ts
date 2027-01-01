@@ -8,13 +8,17 @@ export const REGISTRATION_STATUSES = ['NEW', 'ACTIVE', 'PENDING', 'REOPENED', 'C
 export type RegistrationStatus = (typeof REGISTRATION_STATUSES)[number];
 
 export const REGISTRATION_TRANSITIONS: Record<RegistrationStatus, RegistrationStatus[]> = {
-  NEW: ['ACTIVE', 'PENDING', 'CANCELLED'],
+  // (a New call can be closed straight away — e.g. solved on the phone)
+  NEW: ['ACTIVE', 'PENDING', 'CLOSED', 'CANCELLED'],
   ACTIVE: ['PENDING', 'CLOSED'],
   PENDING: ['ACTIVE', 'CLOSED'],
   REOPENED: ['ACTIVE', 'PENDING', 'CLOSED'],
   CLOSED: ['REOPENED'],
   CANCELLED: [],
 };
+
+/** Pending Parts (waiting for a spare part) is for Home Appliance calls only — not HiGlow, ClapPro, cleaning or pest control. */
+export const takesSpareParts = (serviceCategory?: string | null) => /appliance/i.test(serviceCategory ?? '');
 
 // Bumped when the status set changes; documents below it are upgraded on
 // server start (see registrationLifecycle.migration.ts).

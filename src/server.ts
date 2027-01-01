@@ -16,6 +16,7 @@ import { AUTOMATIC_MIGRATIONS, runMigrations } from './migrations';
 import { env } from './config/env';
 import { upgradeRegistrationLifecycle } from './modules/registrations/registrationLifecycle.migration';
 import { grantFormerlyAlwaysShownMenus, renameMenuAccessKeys } from './modules/users/menuAccessRename.migration';
+import { grantAssignToOfficeRoles } from './modules/users/officeAssign.migration';
 import { mergeSofaCleaningIntoHomeCleaning } from './modules/websites/city-calls/navbar/sofaCleaningMerge.migration';
 import { addPropertyCleaningLinks } from './modules/websites/city-calls/navbar/propertyCleaningLinks.migration';
 import { addPropertyCleaningPages } from './modules/websites/city-calls/pages/propertyCleaningPages.migration';
@@ -34,6 +35,8 @@ async function main(): Promise<void> {
   await upgradeRegistrationLifecycle();
   await renameMenuAccessKeys();
   await grantFormerlyAlwaysShownMenus();
+  // (before the permission cache below is loaded)
+  await grantAssignToOfficeRoles().catch((error) => console.error('[permissions] office assign grant failed', error));
   await mergeSofaCleaningIntoHomeCleaning();
   await addPropertyCleaningLinks().catch((error) => console.error('[navbar] property cleaning links failed', error));
   await addPropertyCleaningPages().catch((error) => console.error('[pages] property cleaning pages failed', error));

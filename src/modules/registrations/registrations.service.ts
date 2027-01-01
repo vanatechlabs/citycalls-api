@@ -10,7 +10,7 @@ import { withBookedSlot } from '../time-slots';
 import { sameLabel, toIndiaDay } from '../time-slots/slotTime';
 import { UserModel } from '../users/users.model';
 import {
-  CallOwner, CallOwnerType, IRegistration, REGISTRATION_STATUSES, REGISTRATION_TRANSITIONS, RegistrationActor, RegistrationModel,
+  CallOwner, CallOwnerType, IRegistration, REGISTRATION_STATUSES, REGISTRATION_TRANSITIONS, RegistrationActor, RegistrationModel, takesSpareParts,
   PaymentStatus, RegistrationSource, RegistrationStatus,
 } from './registration.model';
 import { nextRegistrationNo } from './registrationNumber';
@@ -614,6 +614,7 @@ export async function transitionRegistration(
 
   const from = registration.status;
   const part = to === 'PENDING' && partPending;
+  if (part && !takesSpareParts(registration.serviceCategory)) throw new ConflictError('Pending Parts is only for Home Appliance calls.', 'NO_SPARE_PARTS');
   if (from === 'PENDING' && to === 'PENDING') {
     if (!!registration.partPending === part) throw new ConflictError(`The call is already ${part ? 'in Pending Parts' : 'Pending'}`);
   } else {

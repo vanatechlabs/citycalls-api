@@ -9,7 +9,8 @@ import { validate } from '../../middleware/validate.middleware';
 import type { DataScope } from '../users/users.types';
 import * as bridge from './callBridge.service';
 import * as cancellations from './cancellationRequests.service';
-import { mayWrite, officeOnly, viewerOf } from './requestAccess';
+import { mayWrite, officeOnly, superAdminOnly, viewerOf } from './requestAccess';
+import { deleteBookings } from './requestDelete.service';
 import * as requests from './requestList.service';
 import { REQUEST_GROUPS } from './requestStatus';
 import { addNote, getTimeline } from './timeline.service';
@@ -106,6 +107,17 @@ router.get(REQUESTS, ...canView, validate(requestListQuerySchema, 'query'), hand
 router.get(`${REQUESTS}/summary`, ...canView, validate(requestCountsQuerySchema, 'query'), handle(async (req, res) => {
   const filters = req.query as unknown as z.infer<typeof requestCountsQuerySchema>;
   sendSuccess(res, await requests.countRequestViews(filters, viewerOf(req)), 'Request counts fetched successfully');
+}));
+
+// All Bookings → select → Delete (Super Admin). A job with a payment, invoice or estimate is kept.
+const bulkDeleteSchema = z.object({
+  keys: z.array(z.string().regex(/^(job|registration):[a-f0-9]{24}$/i, 'Not a booking')).min(1).max(500),
+}).strict();
+router.post(`${REQUESTS}/bulk-delete`, ...canEdit, superAdminOnly, validate(bulkDeleteSchema), handle(async (req, res) => {
+  const { user } = signedIn(req);
+  const { keys } = req.body as z.infer<typeof bulkDeleteSchema>;
+  const result = await deleteBookings(keys, user);
+  sendSuccess(res, result, `${result.deleted} booking${result.deleted === 1 ? '' : 's'} deleted`);
 }));
 
 router.get(`${REQUESTS}/settings`, ...canView, handle(async (_req, res) => {

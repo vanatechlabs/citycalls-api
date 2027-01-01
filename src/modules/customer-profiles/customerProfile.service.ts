@@ -1,7 +1,7 @@
 import { Model, PipelineStage } from 'mongoose';
 import { CallEnquiryModel } from '../call-enquiries/callEnquiry';
 import { EnquiryModel } from '../enquiries/enquiry.model';
-import { RegistrationModel, RegistrationStatus } from '../registrations/registration.model';
+import { RegistrationModel, RegistrationStatus, takesSpareParts } from '../registrations/registration.model';
 import { HELP_NOW_SERVICE_CATEGORY, HIGLOW_SERVICE_CATEGORY, OWN_SECTION_CATEGORIES, transitionRegistration } from '../registrations/registrations.service';
 import { HelpNowQuickBookingModel } from '../websites/help-now/quick-bookings/helpNowQuickBooking.model';
 import { ActorSnapshot } from '../../lib/actor';
@@ -263,13 +263,15 @@ export async function searchCustomers(raw: string) {
 
 // ── All Customers ──────────────────────────────────────────────────────────
 // A customer's status on All Customers is their latest Service Call's status
-// (Pending split into Pending / Pending Parts). With no call yet they are a
-// New Enquiry — until closed from All Customers; a later enquiry opens it again.
-export const CUSTOMER_STATUSES = ['NEW', 'ACTIVE', 'PENDING', 'PART_PENDING', 'REOPENED', 'CLOSED', 'CANCELLED'] as const;
+// (Pending split into Pending / Pending Parts). With no call yet they are an
+// open enquiry (ENQUIRY_OPEN) — until closed from All Customers
+// (ENQUIRY_CLOSED); a later enquiry opens it again.
+export const CUSTOMER_STATUSES = ['NEW', 'ACTIVE', 'PENDING', 'PART_PENDING', 'REOPENED', 'CLOSED', 'CANCELLED', 'ENQUIRY_OPEN', 'ENQUIRY_CLOSED'] as const;
 export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number];
-// What a customer can be moved to from All Customers.
-export const CUSTOMER_STATUS_MOVES = ['ACTIVE', 'PENDING', 'PART_PENDING', 'REOPENED', 'CLOSED', 'CANCELLED'] as const;
+// What a customer can be moved to from All Customers (CLOSED also closes an open enquiry, as before).
+export const CUSTOMER_STATUS_MOVES = ['ACTIVE', 'PENDING', 'PART_PENDING', 'REOPENED', 'CLOSED', 'CANCELLED', 'ENQUIRY_CLOSED'] as const;
 export type CustomerStatusMove = (typeof CUSTOMER_STATUS_MOVES)[number];
+
 
 // All Customers → website filter: CityCalls, HiGlow or ClapPro (the Help Now site).
 export const CUSTOMER_WEBSITES = ['CITY_CALLS', 'HIGLOW', 'HELP_NOW'] as const;
@@ -409,8 +411,8 @@ const STATUS_STAGES: PipelineStage[] = [
                   '$latestCall.status',
                 ],
               },
-              // No call yet: closed only when closed here after their latest enquiry.
-              { $cond: [{ $gte: ['$enquiryClosed.at', '$lastSeenAt'] }, 'CLOSED', 'NEW'] },
+              // No call yet: an enquiry, closed only when closed here after their latest one.
+              { $cond: [{ $gte: ['$enquiryClosed.at', '$lastSeenAt'] }, 'ENQUIRY_CLOSED', 'ENQUIRY_OPEN'] },
             ],
           },
         ],
@@ -449,6 +451,8 @@ export interface LatestCall {
   _id: unknown;
   registrationNo: string;
   serviceName: string;
+  // Its Navbar menu (e.g. "Home Appliance", "HiGlow") — Pending Parts is for appliances only.
+  serviceCategory?: string;
   status: RegistrationStatus;
   partPending?: boolean;
   createdAt: Date;
@@ -501,7 +505,7 @@ async function activityForPhones(phones: string[]) {
     const source = options.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())[0] ?? null;
     out.set(phone, {
       latestCall: call
-        ? { _id: call._id, registrationNo: call.registrationNo, serviceName: call.serviceName, status: call.status, partPending: !!call.partPending, createdAt: call.createdAt }
+        ? { _id: call._id, registrationNo: call.registrationNo, serviceName: call.serviceName, serviceCategory: call.serviceCategory, status: call.status, partPending: !!call.partPending, createdAt: call.createdAt }
         : null,
       source,
     });
@@ -559,6 +563,24 @@ export async function getCustomerStatusCounts(params: CustomerFilterParams) {
   return { total: rows.reduce((sum, row) => sum + row.n, 0), ...counts };
 }
 
+// All Customer List filters: how many customers each brand (CityCalls, HiGlow,
+// ClapPro) and each channel (website, app, office) has, for the current search
+// and dates — a brand's count with the channel as chosen and the other way
+// round. Someone who used two of them is counted under both.
+export async function getCustomerOriginCounts(params: CustomerFilterParams) {
+  const { website, source, ...rest } = params;
+  const count = async (extra: Pick<CustomerFilterParams, 'website' | 'source'>) =>
+    CityCallsCustomerModel.countDocuments(await customerFilter({ ...rest, ...extra }));
+  const [total, cityCalls, higlow, helpNow, allChannels, web, app, office] = await Promise.all([
+    count({ source }), count({ source, website: 'CITY_CALLS' }), count({ source, website: 'HIGLOW' }), count({ source, website: 'HELP_NOW' }),
+    count({ website }), count({ website, source: 'WEBSITE' }), count({ website, source: 'MOBILE_APP' }), count({ website, source: 'CRM' }),
+  ]);
+  return {
+    brands: { ALL: total, CITY_CALLS: cityCalls, HIGLOW: higlow, HELP_NOW: helpNow },
+    channels: { ALL: allChannels, WEBSITE: web, MOBILE_APP: app, CRM: office },
+  };
+}
+
 // All Customers → Status: moves the customer's latest call (the one the
 // list showed — registrationId — so a call that came in meanwhile isn't
 // changed by mistake). A New Enquiry with no call can only be closed: their
@@ -569,7 +591,7 @@ export async function setCustomerStatus(
   actor: ActorSnapshot,
 ) {
   const customer = await findCustomer(key);
-  const latest = await RegistrationModel.findOne({ phone: customer.phone }).sort({ createdAt: -1, _id: -1 }).select('_id createdAt').lean();
+  const latest = await RegistrationModel.findOne({ phone: customer.phone }).sort({ createdAt: -1, _id: -1 }).select('_id createdAt serviceCategory').lean();
   // Their status is their latest request's; when that is a job, the job is what has to move.
   const job = await ServiceRequestModel.findOne({ customerId: { $in: customer.customerIds ?? [] } }).sort({ createdAt: -1 }).select('number createdAt').lean();
   if (job && (!latest || job.createdAt > latest.createdAt)) {
@@ -577,7 +599,7 @@ export async function setCustomerStatus(
   }
   if (!latest) {
     if (registrationId) throw new ConflictError('This call is no longer on record — refresh the list and try again.');
-    if (status !== 'CLOSED') throw new ConflictError('No service call yet — a New Enquiry can only be closed. Add a call to move it further.');
+    if (status !== 'ENQUIRY_CLOSED' && status !== 'CLOSED') throw new ConflictError('No service call yet — an open enquiry can only be closed. Add a new call to move it further.');
     const now = new Date();
     const open = { phone: customer.phone, status: { $in: ['PENDING', 'CONTACTED'] } };
     await Promise.all([
@@ -586,10 +608,14 @@ export async function setCustomerStatus(
       EnquiryModel.updateMany(open, { $set: { status: 'RESOLVED', statusUpdatedBy: actor, statusUpdatedAt: now } }),
       HelpNowQuickBookingModel.updateMany(open, { $set: { status: 'RESOLVED', statusUpdatedBy: actor, statusUpdatedAt: now } }),
     ]);
-    return { status: 'CLOSED' as CustomerStatus, registration: null };
+    return { status: 'ENQUIRY_CLOSED' as CustomerStatus, registration: null };
   }
   if (registrationId && String(latest._id) !== registrationId) {
     throw new ConflictError('A newer call came in for this customer — refresh the list and try again.');
+  }
+  if (status === 'ENQUIRY_CLOSED') throw new ConflictError('This customer has a service call — move the call instead.');
+  if (status === 'PART_PENDING' && !takesSpareParts(latest.serviceCategory)) {
+    throw new ConflictError('Pending Parts is only for Home Appliance calls.');
   }
   const partPending = status === 'PART_PENDING';
   const registration = await transitionRegistration(String(latest._id), partPending ? 'PENDING' : status, note, actor, partPending);
@@ -599,14 +625,15 @@ export async function setCustomerStatus(
 // ── Excel ──────────────────────────────────────────────────────────────────
 const EXPORT_LIMIT = 20_000;
 const STATUS_LABELS: Record<CustomerStatus, string> = {
-  NEW: 'New', ACTIVE: 'Active', PENDING: 'Pending', PART_PENDING: 'Pending Parts', REOPENED: 'Reopened', CLOSED: 'Closed', CANCELLED: 'Cancelled',
+  NEW: 'New', ACTIVE: 'Open', PENDING: 'Pending', PART_PENDING: 'Pending Parts', REOPENED: 'Reopened', CLOSED: 'Closed', CANCELLED: 'Cancelled',
+  ENQUIRY_OPEN: 'Enquiry Open', ENQUIRY_CLOSED: 'Enquiry Closed',
 };
 const KIND_LABELS: Record<CustomerKind, string> = { NEW: 'New / Enquiry only', FIRST_TIME: 'First-time', REPEAT: 'Repeat', LOYAL: 'Loyal' };
 
 // Same colours as the status and type badges in the admin list.
 const STATUS_COLORS: Record<string, [string, string]> = {
-  New: ['E0F2FE', '0369A1'], 'New Enquiry': ['EDE9FE', '6D28D9'], Active: ['DCFCE7', '15803D'], Pending: ['FEF3C7', 'B45309'],
-  'Pending Parts': ['FFEDD5', 'C2410C'], Reopened: ['F3E8FF', '7E22CE'], Closed: ['E2E8F0', '334155'], Cancelled: ['FEE2E2', 'B91C1C'],
+  New: ['E0F2FE', '0369A1'], 'Enquiry Open': ['EDE9FE', '6D28D9'], 'Enquiry Closed': ['F1F5F9', '475569'], Open: ['E0E7FF', '4338CA'], Pending: ['FEF3C7', 'B45309'],
+  'Pending Parts': ['FFEDD5', 'C2410C'], Reopened: ['F3E8FF', '7E22CE'], Closed: ['DCFCE7', '15803D'], Cancelled: ['FEE2E2', 'B91C1C'],
 };
 const KIND_COLORS: Record<string, [string, string]> = {
   'New / Enquiry only': ['F1F5F9', '475569'], 'First-time': ['E0F2FE', '0369A1'], Repeat: ['DCFCE7', '15803D'], Loyal: ['FEF3C7', 'B45309'],
@@ -627,7 +654,7 @@ export async function exportCustomersXlsx(params: Omit<ListCustomersParams, 'pag
     c.phone,
     c.email ?? '',
     c.city ?? '',
-    c.status === 'NEW' && !c.latestCall ? 'New Enquiry' : STATUS_LABELS[c.status],
+    STATUS_LABELS[c.status],
     c.latestCall ? `${c.latestCall.registrationNo} · ${c.latestCall.serviceName}` : '',
     c.source?.label ?? '',
     [c.source?.detail, c.source?.ref].filter(Boolean).join(' · '),
@@ -797,4 +824,14 @@ export async function getCustomerProfile(key: string) {
 export async function deleteCustomer(key: string, actor: ActorSnapshot) {
   const customer = await findCustomer(key);
   await CityCallsCustomerModel.updateOne({ _id: customer._id }, { $set: { deletedAt: new Date(), deletedBy: actor } });
+}
+
+// All Customer List → select → Delete: the same for many at once (by CityCalls ID).
+export async function deleteCustomers(codes: string[], actor: ActorSnapshot) {
+  const wanted = [...new Set(codes.map((c) => c.trim().toUpperCase()))];
+  const result = await CityCallsCustomerModel.updateMany(
+    { ...LIVE, customerCode: { $in: wanted } },
+    { $set: { deletedAt: new Date(), deletedBy: actor } },
+  );
+  return { deleted: result.modifiedCount, notFound: wanted.length - result.modifiedCount };
 }
