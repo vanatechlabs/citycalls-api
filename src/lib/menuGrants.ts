@@ -17,6 +17,10 @@ const MENU_GRANTS: { key: string; module: string; actions: string[] }[] = [
   ...['Service Call Section', 'Help Now Call Section', 'HiGlow Call Section', 'Call Enquiry Section', 'Customer Section', 'Customers'].map((section) => ({
     key: `${section}::*`, module: 'customers', actions: USE,
   })),
+  // All Customer List / All Bookings: see any booking, make a call a job and
+  // assign a technician (the Assign sheet's branch picker reads the branch list).
+  { key: 'Customer Section::*', module: 'serviceRequests', actions: ['view', 'create', 'assign'] },
+  { key: 'Customer Section::*', module: 'organization', actions: ['view'] },
   { key: 'Beauty & Salon::Beauty Customers', module: 'customers', actions: USE },
   { key: 'Catalog::Service Area Waitlist', module: 'customers', actions: USE },
   { key: 'Enquiry Section::*', module: 'leads', actions: USE },
@@ -72,6 +76,29 @@ export function menuGrantScope(menuAccess: string[] | undefined, moduleName: str
   if (!menuAccess?.length) return undefined;
   const granted = MENU_GRANTS.some((g) => g.module === moduleName && g.actions.includes(action) && onList(menuAccess, g.key));
   return granted ? 'ALL' : undefined;
+}
+
+// Company staff on a technician role: on their own they reach only the jobs
+// given to them or their team (the vendor app's scopes).
+const OWN_JOB_STAFF = ['EMPLOYEE', 'TECHNICIAN'];
+
+/**
+ * Staff on a technician role (EMPLOYEE / TECHNICIAN) whom the Super Admin gave
+ * office menus read those menus as office staff: where the role reaches only
+ * their own or their team's records, a ticked menu covering the module lifts
+ * a read to the menu's ALL (All Bookings then lists every call, as All
+ * Customer List does). Reads only, and only on the admin's workspace and
+ * single-job pages — the vendor app's My Jobs list keeps the role's scope.
+ */
+export function officeReadScope(role: string, roleScope: DataScope | undefined, menuAccess: string[] | undefined, moduleName: string, action: string): DataScope | undefined {
+  const menu = menuGrantScope(menuAccess, moduleName, action);
+  if (!roleScope) return menu;
+  return action === 'view' && (roleScope === 'OWN' || roleScope === 'TEAM') && OWN_JOB_STAFF.includes(role) && menu ? menu : roleScope;
+}
+
+/** Technician-role staff given a menu that assigns jobs (All Bookings, Dispatch Board): the office's assigning screens open for them. */
+export function assignsAsOffice(role: string, menuAccess: string[] | undefined): boolean {
+  return OWN_JOB_STAFF.includes(role) && !!menuGrantScope(menuAccess, 'serviceRequests', 'assign');
 }
 
 // Every module.action the ticked menus give — merged into GET /auth/me so the

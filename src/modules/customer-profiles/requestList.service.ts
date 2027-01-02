@@ -25,7 +25,7 @@ import { CANCELLATION_DECIDERS, mayCancel } from './cancellationRequests.service
 import { CityCallsCustomerModel } from './customerProfile.model';
 import { dateRangeFilter, parseSearch } from './customerProfile.service';
 import { mobileKeysOf, normalizePhone } from './customerProfile.sync';
-import { callScopeFilter, Filter, jobScopeFilter, mayWrite, oid, Viewer } from './requestAccess';
+import { callScopeFilter, Filter, jobScopeFilter, mayChangeJob, mayWrite, oid, Viewer } from './requestAccess';
 import { CallStage, callGroup, callStatusesIn, jobGroup, jobStatusesAtStage, jobStatusesIn, PAYMENT_DUE_STATUSES, RequestGroup, stageOfCall, stageOfJob } from './requestStatus';
 
 // Customer workspace → Requests: website and phone calls not yet turned into a
@@ -340,7 +340,7 @@ const canMoveVisit = (status: ServiceRequestStatus, viewer: Viewer) => {
 // Worked out from the same rules the endpoints check; they check again.
 function jobActions(job: JobDoc, row: Omit<RequestRow, 'actions'>, viewer: Viewer): RequestAction[] {
   const jobPath = `/service-requests/${row.id}`;
-  const edit = mayWrite(viewer, 'serviceRequests', 'edit', jobPath);
+  const edit = mayWrite(viewer, 'serviceRequests', 'edit', jobPath) && mayChangeJob(job, viewer);
   const assign = mayWrite(viewer, 'serviceRequests', 'assign', jobPath);
   const open = row.statusGroup !== 'COMPLETED' && row.statusGroup !== 'CANCELLED';
   const given = !!row.assignee && FIELD_ASSIGNEES.includes(row.assignee.type) && job.status !== 'REASSIGNMENT_REQUIRED';

@@ -2,7 +2,7 @@ import { NextFunction, Response } from 'express';
 import { Types } from 'mongoose';
 import { ForbiddenError, UnauthorizedError } from '../../lib/errors';
 import { AccessTokenPayload } from '../../lib/jwt';
-import { menuGrantScope } from '../../lib/menuGrants';
+import { menuGrantScope, officeReadScope } from '../../lib/menuGrants';
 import { getDataScope } from '../../lib/permissionCache';
 import { hasAnyMenu, isExemptFromMenuAccess, menusForApiPath } from '../../middleware/menuAccess.middleware';
 import { ScopedRequest } from '../../middleware/permission.middleware';
@@ -27,8 +27,9 @@ export function viewerOf(req: ScopedRequest): Viewer {
   return { user: req.user, menuAccess: req.menuAccess };
 }
 
+// Technician-role staff given All Bookings read every booking it covers (lib/menuGrants officeReadScope).
 export const scopeFor = ({ user, menuAccess }: Viewer, module: string, action: string): DataScope | undefined =>
-  getDataScope(user.role, module, action) ?? menuGrantScope(menuAccess, module, action);
+  officeReadScope(user.role, getDataScope(user.role, module, action), menuAccess, module, action);
 
 /** The two checks every write goes through: role permission, then the menus ticked for this person. */
 export function mayWrite(viewer: Viewer, module: string, action: string, apiPath: string): boolean {
@@ -36,6 +37,17 @@ export function mayWrite(viewer: Viewer, module: string, action: string, apiPath
   if (!viewer.menuAccess || isExemptFromMenuAccess(viewer.user.role)) return true;
   const menus = menusForApiPath(apiPath);
   return !menus || hasAnyMenu(viewer.menuAccess, menus);
+}
+
+/**
+ * Technician-role staff whose role changes only their own jobs (OWN) get the
+ * job buttons on the jobs given to them only — the job endpoints check the
+ * same, so other rows would only answer "not found".
+ */
+export function mayChangeJob(job: { assigneeType?: string; assigneeId?: unknown }, viewer: Viewer): boolean {
+  const { user } = viewer;
+  if (!['EMPLOYEE', 'TECHNICIAN'].includes(user.role) || scopeFor(viewer, 'serviceRequests', 'edit') !== 'OWN') return true;
+  return job.assigneeType === 'EMPLOYEE' && !!user.employeeId && String(job.assigneeId) === user.employeeId;
 }
 
 /**

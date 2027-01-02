@@ -95,7 +95,7 @@ export interface IRegistration extends Document {
 
   // Personal information — same fields as nextfrontend's BookingModal Step1.
   fullName: string;
-  email: string;
+  email?: string;
   phone: string;
   altPhone?: string;
   address: string;
@@ -122,7 +122,7 @@ export interface IRegistration extends Document {
   applianceType?: string;
   capacity?: string;
   issues: string[];
-  issueDescription: string;
+  issueDescription?: string;
   photos: string[];
   issueFrequency?: string;
   safetyConcern?: string;
@@ -207,7 +207,7 @@ const registrationSchema = new Schema<IRegistration>(
     source: { type: String, enum: REGISTRATION_SOURCES, default: 'ADMIN' },
 
     fullName: { type: String, required: true, trim: true, maxlength: 120 },
-    email: { type: String, required: true, trim: true, lowercase: true, maxlength: 160 },
+    email: { type: String, trim: true, lowercase: true, maxlength: 160 },
     phone: { type: String, required: true, trim: true, maxlength: 15 },
     altPhone: { type: String, trim: true, maxlength: 15 },
     address: { type: String, required: true, trim: true, maxlength: 300 },
@@ -229,7 +229,7 @@ const registrationSchema = new Schema<IRegistration>(
     applianceType: { type: String, trim: true, maxlength: 80 },
     capacity: { type: String, trim: true, maxlength: 80 },
     issues: { type: [String], default: [] },
-    issueDescription: { type: String, required: true, trim: true, maxlength: 500 },
+    issueDescription: { type: String, trim: true, maxlength: 500 },
     photos: { type: [String], default: [] },
     issueFrequency: { type: String, enum: ISSUE_FREQUENCIES },
     safetyConcern: { type: String, trim: true, maxlength: 80 },

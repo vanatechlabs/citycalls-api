@@ -3,6 +3,11 @@ import { CALL_OWNER_TYPES, ISSUE_FREQUENCIES, PAYMENT_STATUSES, REGISTRATION_SOU
 
 const optionalText = (max: number) => z.string().trim().max(max).optional();
 const phoneSchema = z.string().trim().regex(/^\d{10}$/, 'Phone number must be 10 digits');
+// Email is optional (the office often has only a phone number); blank = none.
+const optionalEmail = z.preprocess(
+  (value) => (typeof value === 'string' && !value.trim() ? undefined : value),
+  z.string().trim().email().max(160).optional()
+);
 const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 
 const photoSchema = z.string().trim().min(1).max(2048).refine(
@@ -12,7 +17,7 @@ const photoSchema = z.string().trim().min(1).max(2048).refine(
 
 const registrationFields = {
   fullName: z.string().trim().min(1).max(120),
-  email: z.string().trim().email().max(160),
+  email: optionalEmail,
   phone: phoneSchema,
   altPhone: z.union([phoneSchema, z.literal('')]).optional(),
   address: z.string().trim().min(1).max(300),
@@ -33,7 +38,8 @@ const registrationFields = {
   applianceType: optionalText(80),
   capacity: optionalText(80),
   issues: z.array(z.string().trim().min(1).max(80)).min(1, 'Select at least one issue').max(20),
-  issueDescription: z.string().trim().min(1).max(500),
+  // Optional: the chosen issues often say it all.
+  issueDescription: optionalText(500),
   photos: z.array(photoSchema).max(5).default([]),
   issueFrequency: z.enum(ISSUE_FREQUENCIES).optional(),
   safetyConcern: optionalText(80),

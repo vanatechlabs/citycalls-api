@@ -165,7 +165,7 @@ export async function convertCall(registrationId: string, input: ConvertInput, a
   if (!service?.active) throw new ConflictError('Choose a service that is switched on in the catalogue', 'SERVICE_NOT_ACTIVE');
 
   const address = input.address ?? addressOfCall(call);
-  const { customer } = await findOrCreateCustomerByMobile(call.phone, { name: call.fullName, email: call.email, address });
+  const { customer } = await findOrCreateCustomerByMobile(call.phone, { name: call.fullName, email: call.email || undefined, address });
   const { note: scheduleNote, ...schedule } = await scheduleOfCall(call, input, address.pinCode);
 
   let job: IServiceRequest;

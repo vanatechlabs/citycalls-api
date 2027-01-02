@@ -13,6 +13,9 @@ export interface AccessTokenPayload {
   // Set on sessions signed in from the customer app by a staff number: the
   // token acts as a plain CUSTOMER (lib/customerPersona).
   persona?: 'CUSTOMER';
+  // Never signed: set on each request by authMiddleware for technician-role
+  // staff given a menu that assigns jobs (lib/menuGrants assignsAsOffice).
+  officeAssigner?: boolean;
 }
 
 export interface RefreshTokenPayload {

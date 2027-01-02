@@ -36,6 +36,13 @@ describe('Registration validation', () => {
     expect(createRegistrationSchema.safeParse({ ...validRegistration, pincode: '2010' }).success).toBe(false);
   });
 
+  it('takes a call without email or issue description', () => {
+    const { email: _email, issueDescription: _description, ...rest } = validRegistration;
+    expect(createRegistrationSchema.safeParse(rest).success).toBe(true);
+    expect(createRegistrationSchema.safeParse({ ...validRegistration, email: '', issueDescription: '' }).success).toBe(true);
+    expect(createRegistrationSchema.safeParse({ ...validRegistration, email: 'not-an-email' }).success).toBe(false);
+  });
+
   it('requires at least one issue', () => {
     expect(createRegistrationSchema.safeParse({ ...validRegistration, issues: [] }).success).toBe(false);
   });

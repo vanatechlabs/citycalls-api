@@ -1,4 +1,4 @@
-import { menuGrantedPermissions, menuGrantScope } from './menuGrants';
+import { assignsAsOffice, menuGrantedPermissions, menuGrantScope, officeReadScope } from './menuGrants';
 
 describe('Menu Access grants', () => {
   it('a ticked menu brings its module', () => {
@@ -27,8 +27,25 @@ describe('Menu Access grants', () => {
   });
 
   it('lists every module.action a list gives, for GET /auth/me', () => {
-    expect(menuGrantedPermissions(['Customer Section::All Customers'])).toEqual(
-      ['view', 'create', 'edit', 'export'].map((action) => ({ module: 'customers', action }))
-    );
+    expect(menuGrantedPermissions(['Customer Section::All Customers'])).toEqual([
+      ...['view', 'create', 'edit', 'export'].map((action) => ({ module: 'customers', action })),
+      { module: 'serviceRequests', action: 'view' },
+      { module: 'serviceRequests', action: 'create' },
+      { module: 'serviceRequests', action: 'assign' },
+      { module: 'organization', action: 'view' },
+    ]);
+  });
+
+  it('lets technician-role staff given All Bookings read any job and assign, but not change other jobs', () => {
+    const menus = ['Customer Section::All Bookings'];
+    expect(officeReadScope('EMPLOYEE', 'OWN', menus, 'serviceRequests', 'view')).toBe('ALL');
+    expect(officeReadScope('EMPLOYEE', 'OWN', menus, 'serviceRequests', 'edit')).toBe('OWN');
+    expect(officeReadScope('EMPLOYEE', 'OWN', undefined, 'serviceRequests', 'view')).toBe('OWN');
+    expect(officeReadScope('EMPLOYEE', 'TEAM', menus, 'customers', 'view')).toBe('ALL');
+    expect(officeReadScope('BRANCH_MANAGER', 'BRANCH', menus, 'serviceRequests', 'view')).toBe('BRANCH');
+    expect(officeReadScope('EMPLOYEE', undefined, menus, 'serviceRequests', 'assign')).toBe('ALL');
+    expect(assignsAsOffice('EMPLOYEE', menus)).toBe(true);
+    expect(assignsAsOffice('EMPLOYEE', ['Service Call Section::Home Appliance'])).toBe(false);
+    expect(assignsAsOffice('VENDOR_TECHNICIAN', menus)).toBe(false);
   });
 });

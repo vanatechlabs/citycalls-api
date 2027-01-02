@@ -70,7 +70,8 @@ function outOfScope(message: string, field: string, detail: string) {
 // docs/05-user-roles-and-permissions.md §6: only Super Admin/Admin may assign
 // outside their own branch.
 async function assertMayAssign(sr: Pick<IServiceRequest, 'branchId'>, input: AssignInput, actor: AccessTokenPayload): Promise<void> {
-  if (COMPANY_WIDE_ROLES.includes(actor.role)) return;
+  // Technician-role staff given All Bookings / Dispatch Board work it company-wide, as the menu's scope is.
+  if (COMPANY_WIDE_ROLES.includes(actor.role) || actor.officeAssigner) return;
   // Vendor owners hold serviceRequests.assign for their own technicians only (vendorAllocation.service.ts).
   if (isFieldRole(actor.role)) throw new ForbiddenError('Only the office can assign jobs');
   if (sr.branchId && String(sr.branchId) !== actor.branchId) throw outOfScope('You can only assign Service Requests within your own branch', 'general', 'Service Request is outside your branch');
@@ -284,7 +285,7 @@ async function assigneeName(job: Pick<IServiceRequest, 'assigneeType' | 'assigne
 
 /** The job if this office user may see it; field users never get a list of other people. */
 export async function officeJob(id: string, scope: DataScope, user: AccessTokenPayload): Promise<IServiceRequest> {
-  if (isFieldRole(user.role)) throw new ForbiddenError('Only the office can assign jobs');
+  if (isFieldRole(user.role) && !user.officeAssigner) throw new ForbiddenError('Only the office can assign jobs');
   const job = validId(id) ? await ServiceRequestModel.findById(id).lean<IServiceRequest>() : null;
   if (!job) throw new NotFoundError('Service request not found');
   const { assertOwnServiceRequestAccess } = await import('../service-requests/serviceRequests.service');

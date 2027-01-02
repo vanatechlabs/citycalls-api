@@ -3,6 +3,7 @@ import { verifyAccessToken, AccessTokenPayload } from '../lib/jwt';
 import { UnauthorizedError } from '../lib/errors';
 import { loadUserAccess } from '../lib/userAccess';
 import { actsAsCustomer, asCustomer } from '../lib/customerPersona';
+import { assignsAsOffice } from '../lib/menuGrants';
 
 export interface AuthenticatedRequest extends Request {
   user?: AccessTokenPayload;
@@ -44,7 +45,7 @@ export async function authMiddleware(req: AuthenticatedRequest, _res: Response, 
       next();
       return;
     }
-    req.user = { ...payload, role, branchId, subBranchId, teamId, vendorId };
+    req.user = { ...payload, role, branchId, subBranchId, teamId, vendorId, officeAssigner: Array.isArray(access.menuAccess) && assignsAsOffice(role, access.menuAccess) };
     // Grants only add access, so they apply to every role with a list (EMPLOYEE
     // staff use the admin too); Super Admin has everything already.
     if (Array.isArray(access.menuAccess) && role !== 'SUPER_ADMIN') req.menuAccess = access.menuAccess;

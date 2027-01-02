@@ -24,7 +24,7 @@ type Work = (user: AccessTokenPayload, scope: DataScope, req: ScopedRequest) => 
 const office = (work: Work) => async (req: ScopedRequest, res: Response, next: NextFunction) => {
   try {
     if (!req.user || !req.scope) throw new UnauthorizedError();
-    if (isFieldRole(req.user.role)) throw new ForbiddenError('Only the office can assign jobs');
+    if (isFieldRole(req.user.role) && !req.user.officeAssigner) throw new ForbiddenError('Only the office can assign jobs');
     const { data, message } = await work(req.user, req.scope, req);
     sendSuccess(res, data, message);
   } catch (error) { next(error); }
