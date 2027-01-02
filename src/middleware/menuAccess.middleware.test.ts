@@ -21,6 +21,18 @@ describe('Menu access API guard', () => {
     expect(hasAnyMenu([], ['Calls::*'])).toBe(false);
   });
 
+  it('accepts both the old section keys and the Website Section dropdown keys', () => {
+    const bg = menusForApiPath('/websites/city-calls/backgrounds/x')!;
+    expect(hasAnyMenu(['Background Section::BG List'], bg)).toBe(true);
+    expect(hasAnyMenu(['Website Section::BG List'], bg)).toBe(true);
+    expect(hasAnyMenu(['Website Section::FAQ'], bg)).toBe(false);
+    const seo = menusForApiPath('/websites/city-calls/seo/meta')!;
+    expect(hasAnyMenu(['SEO Section::SEO Manager'], seo)).toBe(true);
+    expect(hasAnyMenu(['Website Section::Meta List'], seo)).toBe(true);
+    expect(hasAnyMenu(['Website Section::Page List'], menusForApiPath('/websites/city-calls/pages/1')!)).toBe(true);
+    expect(hasAnyMenu(['Website Section::Blog List'], menusForApiPath('/websites/city-calls/blogs/1')!)).toBe(true);
+  });
+
   it('never blocks field technicians, who only use the mobile app', () => {
     for (const role of ['EMPLOYEE', 'TECHNICIAN', 'VENDOR_TECHNICIAN', 'SUPER_ADMIN']) {
       expect(isExemptFromMenuAccess(role)).toBe(true);

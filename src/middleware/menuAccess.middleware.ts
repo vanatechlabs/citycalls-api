@@ -9,6 +9,12 @@ import { loadUserAccess } from '../lib/userAccess';
 // "<Section>::*" means any menu of that section. A request is allowed when
 // the user has ANY of the listed keys. APIs not listed here (files, own
 // profile, notifications, public…) are never blocked by this.
+// Background / SEO / Pages Section (and earlier Blog Section) are now
+// dropdowns of Website Section: lists saved before keep their old keys, lists
+// saved after carry the Website Section ones, so both are accepted.
+const BACKGROUND_MENUS = ['Add BG Image', 'BG List', 'Add Parallax Image', 'Parallax List'].map((m) => `Website Section::${m}`);
+const SEO_MENUS = ['Add Meta', 'Meta List', 'Advanced SEO'].map((m) => `Website Section::${m}`);
+
 const API_MENUS: { prefix: string; keys: string[] }[] = [
   { prefix: '/websites/city-calls/home-page/hero-carousel', keys: ['Website Section::Hero Carousel'] },
   { prefix: '/websites/city-calls/home-page/offers', keys: ['Website Section::Offers & Promotions'] },
@@ -34,20 +40,20 @@ const API_MENUS: { prefix: string; keys: string[] }[] = [
   { prefix: '/websites/help-now/home-page/popular', keys: ['Website Section::Popular Services'] },
   { prefix: '/websites/help-now/home-page/steps', keys: ['Website Section::Booking Steps'] },
   { prefix: '/websites/help-now/home-page/pricing', keys: ['Website Section::Pricing Section'] },
-  { prefix: '/websites/city-calls/home-page/launch-spotlight', keys: ['Pages Section::Launch Spotlight'] },
-  { prefix: '/websites/city-calls/home-page/testimonials', keys: ['Pages Section::Testimonials'] },
-  { prefix: '/websites/city-calls/all-services', keys: ['Pages Section::All Services'] },
-  { prefix: '/websites/city-calls/pages', keys: ['Pages Section::Add Page', 'Pages Section::Page List'] },
-  { prefix: '/websites/city-calls/backgrounds', keys: ['Background Section::*'] },
-  { prefix: '/websites/city-calls/parallax', keys: ['Background Section::*'] },
-  { prefix: '/websites/city-calls/blogs', keys: ['Blog Section::*'] },
-  { prefix: '/websites/city-calls/location-pages', keys: ['Blog Section::*'] },
-  { prefix: '/websites/city-calls/sub-location-pages', keys: ['Blog Section::*'] },
-  { prefix: '/websites/city-calls/city-cards', keys: ['Blog Section::*'] },
-  { prefix: '/websites/city-calls/seo', keys: ['SEO Section::SEO Manager'] },
-  { prefix: '/websites/city-calls/social-links', keys: ['SEO Section::Social Media'] },
+  { prefix: '/websites/city-calls/home-page/launch-spotlight', keys: ['Pages Section::Launch Spotlight', 'Website Section::Launch Spotlight'] },
+  { prefix: '/websites/city-calls/home-page/testimonials', keys: ['Pages Section::Testimonials', 'Website Section::Testimonials'] },
+  { prefix: '/websites/city-calls/all-services', keys: ['Pages Section::All Services', 'Website Section::All Services'] },
+  { prefix: '/websites/city-calls/pages', keys: ['Pages Section::Add Page', 'Pages Section::Page List', 'Website Section::Add Page', 'Website Section::Page List'] },
+  { prefix: '/websites/city-calls/backgrounds', keys: ['Background Section::*', ...BACKGROUND_MENUS] },
+  { prefix: '/websites/city-calls/parallax', keys: ['Background Section::*', ...BACKGROUND_MENUS] },
+  { prefix: '/websites/city-calls/blogs', keys: ['Blog Section::*', 'Website Section::Add Blog', 'Website Section::Blog List'] },
+  { prefix: '/websites/city-calls/location-pages', keys: ['Blog Section::*', 'Website Section::Add Location Page', 'Website Section::Location Page List'] },
+  { prefix: '/websites/city-calls/sub-location-pages', keys: ['Blog Section::*', 'Website Section::Add Sub Location Page', 'Website Section::Sub Location Page List'] },
+  { prefix: '/websites/city-calls/city-cards', keys: ['Blog Section::*', 'Website Section::City Cards'] },
+  { prefix: '/websites/city-calls/seo', keys: ['SEO Section::SEO Manager', ...SEO_MENUS] },
+  { prefix: '/websites/city-calls/social-links', keys: ['SEO Section::Social Media', 'Website Section::Social Media'] },
   { prefix: '/websites/city-calls/footer', keys: ['Website Section::Footer'] },
-  { prefix: '/websites/city-calls/seo-files', keys: ['SEO Section::SEO Manager'] },
+  { prefix: '/websites/city-calls/seo-files', keys: ['SEO Section::SEO Manager', ...SEO_MENUS] },
   { prefix: '/websites/city-calls/navbar', keys: ['Admin Section::Navbar List'] },
   { prefix: '/registrations', keys: ['Service Call Section::*', 'Help Now Call Section::*'] },
   { prefix: '/call-enquiries', keys: ['Call Enquiry Section::*'] },
