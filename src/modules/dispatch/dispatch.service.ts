@@ -170,7 +170,10 @@ export async function assignJob(id: string, input: AssignInput, actor: AccessTok
 
   if (!options.asSystem) await assertMayAssign(sr, input, actor);
   const location = await resolveLocation(sr, input, wanted, options.asSystem ? { ...actor, role: 'SUPER_ADMIN' } : actor);
-  assertPath(sr.status, toStatus, actor, { hasBranch: !!location.branchId, subBranchId: location.subBranchId, takeBack: options.takeBack === true, asSystem: options.asSystem === true });
+  // Staff assigning as the office (All Bookings / Dispatch Board access) walk the
+  // assignment steps as the office does; the history still records their own role.
+  const pathActor = actor.officeAssigner && !COMPANY_WIDE_ROLES.includes(actor.role) ? { ...actor, role: 'ADMIN' as const } : actor;
+  assertPath(sr.status, toStatus, pathActor, { hasBranch: !!location.branchId, subBranchId: location.subBranchId, takeBack: options.takeBack === true, asSystem: options.asSystem === true });
 
   let check: Check | undefined;
   let overlooked: Blocker[] = [];
