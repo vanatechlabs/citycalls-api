@@ -2,12 +2,14 @@ import { Model, PipelineStage } from 'mongoose';
 import { CallEnquiryModel } from '../call-enquiries/callEnquiry';
 import { EnquiryModel } from '../enquiries/enquiry.model';
 import { RegistrationModel, RegistrationStatus, takesSpareParts } from '../registrations/registration.model';
-import { HELP_NOW_SERVICE_CATEGORY, HIGLOW_SERVICE_CATEGORY, OWN_SECTION_CATEGORIES, transitionRegistration } from '../registrations/registrations.service';
+import { HELP_NOW_SERVICE_CATEGORY, HIGLOW_SERVICE_CATEGORY, transitionRegistration } from '../registrations/registrations.service';
 import { HelpNowQuickBookingModel } from '../websites/help-now/quick-bookings/helpNowQuickBooking.model';
 import { ActorSnapshot } from '../../lib/actor';
 import { ConflictError, NotFoundError } from '../../lib/errors';
 import { buildXlsx, indiaExcelDate, XlsxColumn } from '../../lib/xlsxBuilder';
 import { ServiceModel } from '../catalog/catalog.model';
+import { MasterModel } from '../config/master.model';
+import { businessCategoryOfMaster } from '../skills/businessCategory';
 import { SERVICE_REQUEST_STATUSES, ServiceRequestModel } from '../service-requests/serviceRequests.model';
 import { CityCallsCustomerModel, CustomerOrigin, ICityCallsCustomer } from './customerProfile.model';
 import {
@@ -200,7 +202,7 @@ export async function searchCustomers(raw: string) {
     CallEnquiryModel.find({ $or: [{ enquiryNo: rx }, ...(phoneRx ? [{ phone: phoneRx }] : [])] })
       .sort({ createdAt: -1 }).limit(5).select('enquiryNo phone name createdAt').lean(),
     EnquiryModel.find({ $or: [{ referenceNo: rx }, { email: rx }, ...(phoneRx ? [{ phone: phoneRx }] : [])] })
-      .sort({ createdAt: -1 }).limit(5).select('referenceNo phone name email createdAt').lean(),
+      .sort({ createdAt: -1 }).limit(5).select('referenceNo phone name email location createdAt').lean(),
   ]);
 
   const matches = new Map<string, SearchMatch>();
@@ -305,21 +307,80 @@ export function dateRangeFilter(from?: string, to?: string) {
 
 const SORTS = { recent: { lastSeenAt: -1 }, oldest: { firstSeenAt: 1 }, name: { name: 1 } } as const;
 
-// Mobile numbers with a service call or an enquiry from that website: HiGlow /
-// Help Now calls carry their own service category, the rest are CityCalls.
-async function phonesForWebsite(website: CustomerWebsite) {
-  const own = website === 'HIGLOW' ? HIGLOW_SERVICE_CATEGORY : website === 'HELP_NOW' ? HELP_NOW_SERVICE_CATEGORY : null;
-  const serviceCategory = own ?? { $nin: OWN_SECTION_CATEGORIES };
-  const lists = await Promise.all([
-    RegistrationModel.distinct('phone', { serviceCategory }),
-    CallEnquiryModel.distinct('phone', { serviceCategory }),
-    website === 'HIGLOW'
-      ? EnquiryModel.distinct('phone', { type: 'HIGLOW_QUICK_BOOKING' })
-      : website === 'HELP_NOW'
-        ? HelpNowQuickBookingModel.distinct('phone')
-        : EnquiryModel.distinct('phone', { type: { $ne: 'HIGLOW_QUICK_BOOKING' } }),
+// ── Website tabs ───────────────────────────────────────────────────────────
+// Each customer is under the website of their newest booking or enquiry — the
+// one their row shows — so CityCalls never lists a HiGlow appointment or a
+// ClapPro "Book Now". HiGlow / Help Now calls carry their own service category;
+// an app or office job goes by its service's line of business; the rest is CityCalls.
+
+const websiteOfCategory = (category?: string | null): CustomerWebsite =>
+  category === HIGLOW_SERVICE_CATEGORY ? 'HIGLOW' : category === HELP_NOW_SERVICE_CATEGORY ? 'HELP_NOW' : 'CITY_CALLS';
+const WEBSITE_OF_BUSINESS: Record<string, CustomerWebsite> = { HIGLOW: 'HIGLOW', CLAPPRO: 'HELP_NOW' };
+
+/** The newest job of each customer, with the website its service belongs to. */
+async function jobWebsites(): Promise<{ phone: string; website: CustomerWebsite; at: Date }[]> {
+  const [groups, categories] = await Promise.all([
+    ServiceRequestModel.aggregate<{ _id: { customerId: unknown; serviceId: unknown }; at: Date }>([
+      { $group: { _id: { customerId: '$customerId', serviceId: '$serviceId' }, at: { $max: '$createdAt' } } },
+    ]),
+    MasterModel.find({ masterType: 'SERVICE_CATEGORY' }).select('key label meta').lean(),
   ]);
-  return [...new Set(lists.flat().map(normalizePhone).filter(Boolean))];
+  if (!groups.length) return [];
+  const ownCategories = new Map(categories.flatMap((c) => {
+    const website = WEBSITE_OF_BUSINESS[businessCategoryOfMaster(c)];
+    return website ? [[String(c._id), website] as const] : [];
+  }));
+  const services = ownCategories.size
+    ? await ServiceModel.find({ categoryId: { $in: [...ownCategories.keys()] } }).select('_id categoryId').lean()
+    : [];
+  const websiteOfService = new Map(services.map((s) => [String(s._id), ownCategories.get(String(s.categoryId))!]));
+  const customerIds = [...new Set(groups.map((g) => String(g._id.customerId)))];
+  const profiles = await CityCallsCustomerModel.find({ customerIds: { $in: customerIds } }).select('phone customerIds').lean();
+  const phoneOf = new Map(profiles.flatMap((p) => (p.customerIds ?? []).map((id) => [String(id), p.phone] as const)));
+  return groups.flatMap((g) => {
+    const phone = phoneOf.get(String(g._id.customerId));
+    return phone ? [{ phone, website: websiteOfService.get(String(g._id.serviceId)) ?? 'CITY_CALLS', at: g.at }] : [];
+  });
+}
+
+// The tabs and their numbers read this several times per page; bookings arriving in between show up within seconds.
+const WEBSITE_CACHE_MS = 15_000;
+let websiteCache: { at: number; byPhone: Promise<Map<string, CustomerWebsite>> } | null = null;
+
+/** Mobile number → the website of that customer's newest booking or enquiry. */
+function websiteByPhone(): Promise<Map<string, CustomerWebsite>> {
+  if (websiteCache && Date.now() - websiteCache.at < WEBSITE_CACHE_MS) return websiteCache.byPhone;
+  const byPhone = (async () => {
+    type Group = { _id: { phone?: string | null; key?: string | null }; at: Date };
+    const newestBy = (field: string): PipelineStage[] => [{ $group: { _id: { phone: '$phone', key: `$${field}` }, at: { $max: '$createdAt' } } }];
+    const [calls, callEnquiries, webEnquiries, helpNow, jobs] = await Promise.all([
+      RegistrationModel.aggregate<Group>(newestBy('serviceCategory')),
+      CallEnquiryModel.aggregate<Group>(newestBy('serviceCategory')),
+      EnquiryModel.aggregate<Group>(newestBy('type')),
+      HelpNowQuickBookingModel.aggregate<Group>([{ $group: { _id: { phone: '$phone' }, at: { $max: '$createdAt' } } }]),
+      jobWebsites(),
+    ]);
+    const newest = new Map<string, { website: CustomerWebsite; at: number }>();
+    const put = (raw: string | null | undefined, website: CustomerWebsite, at: Date) => {
+      const phone = raw ? normalizePhone(raw) : null;
+      if (!phone) return;
+      const time = new Date(at).getTime();
+      const seen = newest.get(phone);
+      if (!seen || time > seen.at) newest.set(phone, { website, at: time });
+    };
+    for (const g of [...calls, ...callEnquiries]) put(g._id.phone, websiteOfCategory(g._id.key), g.at);
+    for (const g of webEnquiries) put(g._id.phone, g._id.key === 'HIGLOW_QUICK_BOOKING' ? 'HIGLOW' : 'CITY_CALLS', g.at);
+    for (const g of helpNow) put(g._id.phone, 'HELP_NOW', g.at);
+    for (const j of jobs) put(j.phone, j.website, j.at);
+    return new Map([...newest].map(([phone, { website }]) => [phone, website]));
+  })();
+  websiteCache = { at: Date.now(), byPhone };
+  byPhone.catch(() => { websiteCache = null; });
+  return byPhone;
+}
+
+async function phonesForWebsite(website: CustomerWebsite) {
+  return [...await websiteByPhone()].filter(([, w]) => w === website).map(([phone]) => phone);
 }
 
 // Live profiles matching the search text, date range and website.

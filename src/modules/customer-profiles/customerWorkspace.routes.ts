@@ -12,7 +12,7 @@ import * as cancellations from './cancellationRequests.service';
 import { mayWrite, officeOnly, superAdminOnly, viewerOf } from './requestAccess';
 import { deleteBookings } from './requestDelete.service';
 import * as requests from './requestList.service';
-import { REQUEST_GROUPS } from './requestStatus';
+import { CALL_STAGES, REQUEST_GROUPS } from './requestStatus';
 import { addNote, getTimeline } from './timeline.service';
 
 // The customer workspace (Customer Section → All Customers): every request
@@ -42,6 +42,7 @@ const filterFields = {
   source: z.enum(requests.REQUEST_SOURCES).optional(),
   brand: z.enum(requests.REQUEST_BRANDS).optional(),
   status: z.enum(REQUEST_GROUPS).optional(),
+  stage: z.enum(CALL_STAGES).optional(),
   assigned: z.enum(['yes', 'no']).optional(),
   from: day.optional(),
   to: day.optional(),

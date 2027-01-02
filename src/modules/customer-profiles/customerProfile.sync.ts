@@ -159,8 +159,15 @@ export function contactFromCallEnquiry(e: { phone: string; name?: string; create
   return { phone: e.phone, name: e.name, at: e.createdAt ?? new Date(), source: 'CALL_ENQUIRY', origin: 'CRM' };
 }
 
-export function contactFromWebsiteEnquiry(e: { phone: string; name?: string; email?: string; createdAt?: Date }): CustomerContact {
-  return { phone: e.phone, name: e.name, email: e.email, at: e.createdAt ?? new Date(), source: 'WEBSITE_ENQUIRY', origin: 'WEBSITE' };
+export function contactFromWebsiteEnquiry(e: { phone: string; name?: string; email?: string; location?: string; createdAt?: Date }): CustomerContact {
+  // Quick Book's location ("Raj Nagar, Ghaziabad"): the whole line is the
+  // address, its last part the city.
+  const location = e.location?.trim();
+  const city = location?.split(',').map((part) => part.trim()).filter(Boolean).pop();
+  return {
+    phone: e.phone, name: e.name, email: e.email, address: location || undefined, city,
+    at: e.createdAt ?? new Date(), source: 'WEBSITE_ENQUIRY', origin: 'WEBSITE',
+  };
 }
 
 interface CustomerRecord {

@@ -39,6 +39,25 @@ const CALL_GROUPS: Record<RegistrationStatus, RequestGroup> = {
 export const callGroup = (status: RegistrationStatus): RequestGroup => CALL_GROUPS[status];
 export const callStatusesIn = (group: RequestGroup) => (Object.keys(CALL_GROUPS) as RegistrationStatus[]).filter((status) => CALL_GROUPS[status] === group);
 
+// All Bookings → Status: every booking in a call's words — New, Open,
+// Pending, Part Pending, Reopen, Closed or Cancelled — jobs included.
+export const CALL_STAGES = ['NEW', 'ACTIVE', 'PENDING', 'PART_PENDING', 'REOPENED', 'CLOSED', 'CANCELLED'] as const;
+export type CallStage = (typeof CALL_STAGES)[number];
+
+export const stageOfCall = (call: { status: RegistrationStatus; partPending?: boolean }): CallStage =>
+  call.status === 'PENDING' && call.partPending ? 'PART_PENDING' : call.status;
+
+/** A job as a call would say it; one nobody has taken yet is still New. */
+export function stageOfJob(job: { status: string; isReopen?: boolean }): CallStage {
+  const state = callStateOfJob(job);
+  if (state.status === 'ACTIVE' && jobGroup(job.status) === 'UNASSIGNED') return 'NEW';
+  return stageOfCall(state);
+}
+
+/** Job statuses at a stage, for a repeat visit (isReopen) or a first one. */
+export const jobStatusesAtStage = (stage: CallStage, isReopen: boolean): string[] =>
+  SERVICE_REQUEST_STATUSES.filter((status) => stageOfJob({ status, isReopen }) === stage);
+
 /** Work done, money still to come in. */
 export const PAYMENT_DUE_STATUSES: ServiceRequestStatus[] = ['PAYMENT_PENDING', 'PARTIALLY_PAID'];
 

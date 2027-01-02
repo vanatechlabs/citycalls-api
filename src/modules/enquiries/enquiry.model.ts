@@ -27,6 +27,8 @@ export interface IEnquiry extends Document {
   // Contact form: the service / topic chosen.
   subject?: string;
   message?: string;
+  // Quick Book: where the visit is (area / locality, city).
+  location?: string;
   // Website page the form was sent from.
   page?: string;
   status: EnquiryStatus;
@@ -49,6 +51,7 @@ const enquirySchema = new Schema<IEnquiry>(
     servicePath: { type: String, trim: true, maxlength: 300 },
     subject: { type: String, trim: true, maxlength: 160 },
     message: { type: String, trim: true, maxlength: 2000 },
+    location: { type: String, trim: true, maxlength: 160 },
     page: { type: String, trim: true, maxlength: 300 },
     status: { type: String, enum: ENQUIRY_STATUSES, default: 'PENDING' },
     statusUpdatedBy: { type: actorSnapshotSchema },

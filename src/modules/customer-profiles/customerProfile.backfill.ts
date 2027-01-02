@@ -21,7 +21,7 @@ export async function backfillCustomerProfiles() {
   const [registrations, callEnquiries, enquiries] = await Promise.all([
     RegistrationModel.find().select('phone fullName email altPhone address city state pincode createdAt').lean(),
     CallEnquiryModel.find().select('phone name createdAt').lean(),
-    EnquiryModel.find().select('phone name email createdAt').lean(),
+    EnquiryModel.find().select('phone name email location createdAt').lean(),
   ]);
   const contacts = [
     ...registrations.map(contactFromRegistration),

@@ -11,6 +11,8 @@ export const publicQuickBookingSchema = z.object({
   serviceName: z.string().trim().min(1, 'Please choose a service').max(600),
   servicePath: z.string().trim().max(300).optional(),
   message: z.string().trim().max(500).optional(),
+  // Where the visit is: area / locality and city, e.g. "Raj Nagar, Ghaziabad".
+  location: z.string().trim().max(160).optional(),
   // Page the form was sent from, for context.
   page: z.string().trim().max(300).optional(),
 }).strict();

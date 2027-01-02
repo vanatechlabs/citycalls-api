@@ -26,7 +26,7 @@ import { CityCallsCustomerModel } from './customerProfile.model';
 import { dateRangeFilter, parseSearch } from './customerProfile.service';
 import { mobileKeysOf, normalizePhone } from './customerProfile.sync';
 import { callScopeFilter, Filter, jobScopeFilter, mayWrite, oid, Viewer } from './requestAccess';
-import { callGroup, callStatusesIn, jobGroup, jobStatusesIn, PAYMENT_DUE_STATUSES, RequestGroup } from './requestStatus';
+import { CallStage, callGroup, callStatusesIn, jobGroup, jobStatusesAtStage, jobStatusesIn, PAYMENT_DUE_STATUSES, RequestGroup, stageOfCall, stageOfJob } from './requestStatus';
 
 // Customer workspace → Requests: website and phone calls not yet turned into a
 // job, and every job, as one list. A call that became a job is that job's row,
@@ -51,6 +51,8 @@ export interface RequestFilters {
   source?: RequestSource;
   brand?: RequestBrand;
   status?: RequestGroup;
+  /** New, Open, Pending, Part Pending, Reopen, Closed or Cancelled. */
+  stage?: CallStage;
   assigned?: 'yes' | 'no';
   from?: string;
   to?: string;
@@ -96,6 +98,16 @@ function groupFilter(group: RequestGroup): [Filter, Filter] {
   return [
     group === 'UNASSIGNED' ? { $or: [jobs, loose] } : group === 'ASSIGNED' ? { $and: [jobs, { $nor: [loose] }] } : jobs,
     { status: { $in: callStatusesIn(group) } },
+  ];
+}
+
+function stageFilter(stage: CallStage): [Filter, Filter] {
+  const calls: Filter = stage === 'PART_PENDING' ? { status: 'PENDING', partPending: true }
+    : stage === 'PENDING' ? { status: 'PENDING', partPending: { $ne: true } }
+    : { status: stage };
+  return [
+    { $or: [{ isReopen: true, status: { $in: jobStatusesAtStage(stage, true) } }, { isReopen: { $ne: true }, status: { $in: jobStatusesAtStage(stage, false) } }] },
+    calls,
   ];
 }
 
@@ -195,6 +207,7 @@ async function buildFilters(filters: RequestFilters, viewer: Viewer): Promise<Pa
   if (filters.source) add(pair, ...sourceFilter(filters.source));
   if (filters.brand) add(pair, ...await brandFilter(filters.brand));
   if (filters.status) add(pair, ...groupFilter(filters.status));
+  if (filters.stage) add(pair, ...stageFilter(filters.stage));
   if (filters.assigned === 'yes') add(pair, { assigneeType: { $in: FIELD_ASSIGNEES } }, null);
   if (filters.assigned === 'no') {
     add(pair, { $or: [{ assigneeType: { $nin: FIELD_ASSIGNEES }, status: { $nin: NEEDS_NOBODY } }, { status: 'REASSIGNMENT_REQUIRED' }] }, { status: { $nin: ['CLOSED', 'CANCELLED'] } });
@@ -239,6 +252,8 @@ export interface RequestRow {
   status: string;
   partPending?: boolean;
   statusGroup: RequestGroup;
+  /** The status in a call's words (All Bookings → Status). */
+  stage: CallStage;
   branch?: { id: string; name: string };
   assignee: { type: AssigneeType; id: string; name: string; phone?: string; technician?: { userId: string; name: string; phone?: string } } | null;
   autoAssignAt: Date | null;
@@ -420,6 +435,7 @@ async function jobRows(ids: Types.ObjectId[], viewer: Viewer): Promise<RequestRo
       scheduled: { date: job.scheduledDate, slot: job.scheduledSlot },
       status: job.status,
       statusGroup: loose ? 'UNASSIGNED' : jobGroup(job.status),
+      stage: stageOfJob(job),
       ...(branch ? { branch: { id: String(branch._id), name: branch.name } } : {}),
       assignee,
       autoAssignAt: autoTimes.get(id) ?? null,
@@ -462,6 +478,7 @@ async function callRows(ids: Types.ObjectId[], viewer: Viewer): Promise<RequestR
       status: call.status,
       ...(call.partPending ? { partPending: true } : {}),
       statusGroup: callGroup(call.status),
+      stage: stageOfCall(call),
       assignee: null,
       autoAssignAt: null,
       happyCall: null,

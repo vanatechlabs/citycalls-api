@@ -32,6 +32,7 @@ export async function createQuickBooking(
     services,
     servicePath: data.servicePath,
     message: data.message,
+    location: data.location,
     page: data.page,
   });
   await syncCustomerSafely({ ...contactFromWebsiteEnquiry(enquiry), isNew: true });
