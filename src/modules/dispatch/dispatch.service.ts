@@ -103,7 +103,8 @@ async function resolveLocation(sr: IServiceRequest, input: AssignInput, wanted: 
     subBranchId = team.subBranchId ? String(team.subBranchId) : undefined;
   }
   if (!branchId) return {};
-  if ((own && own !== branchId && input.assigneeType !== 'BRANCH') || (!COMPANY_WIDE_ROLES.includes(actor.role) && branchId !== actor.branchId)) {
+  const companyWide = COMPANY_WIDE_ROLES.includes(actor.role) || actor.officeAssigner === true;
+  if ((own && own !== branchId && input.assigneeType !== 'BRANCH') || (!companyWide && branchId !== actor.branchId)) {
     throw new ForbiddenError('Choose a branch within your dispatch scope');
   }
   if (branchId !== own && !await BranchModel.exists({ _id: branchId, active: true })) throw new NotFoundError('Active branch not found');
