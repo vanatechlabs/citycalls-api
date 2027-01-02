@@ -35,6 +35,13 @@ import { callGroup, callStatusesIn, jobGroup, jobStatusesIn, PAYMENT_DUE_STATUSE
 export const REQUEST_SOURCES = ['WEBSITE', 'MOBILE_APP', 'CRM', 'REOPEN'] as const;
 export type RequestSource = (typeof REQUEST_SOURCES)[number];
 
+/** All Bookings → brand tabs. HiGlow and ClapPro are their own lines of business; everything else is CityCalls. */
+export const REQUEST_BRANDS = ['CITY_CALLS', 'HIGLOW', 'HELP_NOW'] as const;
+export type RequestBrand = (typeof REQUEST_BRANDS)[number];
+const BRAND_CATEGORY = { HIGLOW: 'HIGLOW', HELP_NOW: 'CLAPPRO' } as const;
+/** All Bookings → "Came from". Reopened jobs are only in All. */
+const REQUEST_CHANNELS = ['WEBSITE', 'MOBILE_APP', 'CRM'] as const;
+
 /** The quick filters above the list. */
 export const REQUEST_VIEWS = ['UNASSIGNED', 'TODAY', 'IN_PROGRESS', 'COMPLETED', 'PAYMENT_DUE', 'CANCELLATION_REQUESTS', 'REOPEN_REQUESTS', 'HAPPY_CALLS_DUE'] as const;
 export type RequestView = (typeof REQUEST_VIEWS)[number];
@@ -42,6 +49,7 @@ export type RequestView = (typeof REQUEST_VIEWS)[number];
 export interface RequestFilters {
   q?: string;
   source?: RequestSource;
+  brand?: RequestBrand;
   status?: RequestGroup;
   assigned?: 'yes' | 'no';
   from?: string;
@@ -104,6 +112,13 @@ async function businessCategoryFilter(key: string): Promise<[Filter, Filter | nu
     return [{ serviceCategory: _id, ...(matching.length === names.length ? {} : { serviceName: { $in: matching } }) }];
   });
   return [{ serviceId: { $in: services.map((s) => s._id) } }, calls.length ? { $or: calls } : null];
+}
+
+async function brandFilter(brand: RequestBrand): Promise<[Filter, Filter | null]> {
+  if (brand !== 'CITY_CALLS') return businessCategoryFilter(BRAND_CATEGORY[brand]);
+  const [[higlowJobs, higlowCalls], [clapproJobs, clapproCalls]] = await Promise.all([businessCategoryFilter('HIGLOW'), businessCategoryFilter('CLAPPRO')]);
+  const otherCalls = [higlowCalls, clapproCalls].filter((f): f is Filter => !!f);
+  return [{ $nor: [higlowJobs, clapproJobs] }, otherCalls.length ? { $nor: otherCalls } : {}];
 }
 
 // Beyond this many matching customers the search text is too short to mean anybody.
@@ -178,6 +193,7 @@ async function buildFilters(filters: RequestFilters, viewer: Viewer): Promise<Pa
   const [jobScope, callScope] = await Promise.all([jobScopeFilter(viewer), callScopeFilter(viewer)]);
   const pair: Pair = { jobs: jobScope && [jobScope], calls: callScope && [NO_JOB, callScope] };
   if (filters.source) add(pair, ...sourceFilter(filters.source));
+  if (filters.brand) add(pair, ...await brandFilter(filters.brand));
   if (filters.status) add(pair, ...groupFilter(filters.status));
   if (filters.assigned === 'yes') add(pair, { assigneeType: { $in: FIELD_ASSIGNEES } }, null);
   if (filters.assigned === 'no') {
@@ -514,6 +530,30 @@ export async function countRequestViews(filters: RequestFilters, viewer: Viewer)
   };
   const counts = await Promise.all([undefined, ...REQUEST_VIEWS].map(count));
   return Object.fromEntries(['ALL', ...REQUEST_VIEWS].map((name, i) => [name, counts[i]])) as Record<RequestView | 'ALL', number>;
+}
+
+async function countPair({ jobs, calls }: Pair): Promise<number> {
+  const [jobCount, callCount] = await Promise.all([
+    jobs ? ServiceRequestModel.countDocuments(all(jobs)) : 0,
+    calls ? RegistrationModel.countDocuments(all(calls)) : 0,
+  ]);
+  return jobCount + callCount;
+}
+
+/**
+ * Numbers on All Bookings' brand tabs and "Came from" pills. Each set is
+ * counted with the other one as chosen, so the numbers add up to what is shown.
+ */
+export async function countRequestOrigins(filters: RequestFilters, viewer: Viewer) {
+  const total = async (f: RequestFilters) => countPair(await buildFilters(f, viewer));
+  const anyBrand = { ...filters, brand: undefined, view: undefined };
+  const anySource = { ...filters, source: undefined, view: undefined };
+  const [brandAll, ...brands] = await Promise.all([total(anyBrand), ...REQUEST_BRANDS.map((brand) => total({ ...anyBrand, brand }))]);
+  const [channelAll, ...channels] = await Promise.all([total(anySource), ...REQUEST_CHANNELS.map((source) => total({ ...anySource, source }))]);
+  return {
+    brands: { ALL: brandAll, ...Object.fromEntries(REQUEST_BRANDS.map((b, i) => [b, brands[i]])) } as Record<RequestBrand | 'ALL', number>,
+    channels: { ALL: channelAll, ...Object.fromEntries(REQUEST_CHANNELS.map((c, i) => [c, channels[i]])) } as Record<(typeof REQUEST_CHANNELS)[number] | 'ALL', number>,
+  };
 }
 
 /** One row again after something was done to it. The key of a call that became a job gives the job. */

@@ -40,6 +40,7 @@ const idParam = z.object({ id: objectId });
 const filterFields = {
   q: z.string().trim().max(100).optional(),
   source: z.enum(requests.REQUEST_SOURCES).optional(),
+  brand: z.enum(requests.REQUEST_BRANDS).optional(),
   status: z.enum(REQUEST_GROUPS).optional(),
   assigned: z.enum(['yes', 'no']).optional(),
   from: day.optional(),
@@ -107,6 +108,12 @@ router.get(REQUESTS, ...canView, validate(requestListQuerySchema, 'query'), hand
 router.get(`${REQUESTS}/summary`, ...canView, validate(requestCountsQuerySchema, 'query'), handle(async (req, res) => {
   const filters = req.query as unknown as z.infer<typeof requestCountsQuerySchema>;
   sendSuccess(res, await requests.countRequestViews(filters, viewerOf(req)), 'Request counts fetched successfully');
+}));
+
+// Numbers on All Bookings' brand tabs (CityCalls / HiGlow / ClapPro) and "Came from" pills.
+router.get(`${REQUESTS}/origin-summary`, ...canView, validate(requestCountsQuerySchema, 'query'), handle(async (req, res) => {
+  const filters = req.query as unknown as z.infer<typeof requestCountsQuerySchema>;
+  sendSuccess(res, await requests.countRequestOrigins(filters, viewerOf(req)), 'Booking counts fetched successfully');
 }));
 
 // All Bookings → select → Delete (Super Admin). A job with a payment, invoice or estimate is kept.
